@@ -12,6 +12,7 @@ import {
   Navigation,
   Play,
   RotateCcw,
+  Shield,
   Trees,
   Trophy,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ interface StartScreenProps {
   dataNotice?: string;
   isLoadingLocations: boolean;
   onStartGame: () => void;
+  onOpenAdmin: () => void;
 }
 
 const ENVIRONMENT_OPTIONS: {
@@ -81,6 +83,7 @@ export function StartScreen({
   dataNotice,
   isLoadingLocations,
   onStartGame,
+  onOpenAdmin,
 }: StartScreenProps) {
   const plannedRounds = Math.min(ROUNDS_PER_GAME, matchingLocationsCount);
   const hasActiveFilters =
@@ -381,6 +384,17 @@ export function StartScreen({
               </>
             )}
           </button>
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              <Shield className="w-3 h-3" />
+              Kurátorský mód (/admin)
+            </button>
+          </div>
         </div>
       </div>
     </div>

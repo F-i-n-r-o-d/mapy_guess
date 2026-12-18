@@ -17,6 +17,11 @@ const FALLBACK_LOCATIONS: GameLocation[] = rawFallbackLocations as GameLocation[
 /** Keš v paměti po dobu relace – šetří Firestore čtení při opakovaném hraní a přepínání filtrů. */
 const sessionCache = new Map<RegionCode, LocationsLoadResult>();
 
+/** Smaže keš v paměti (volá se po úpravě lokací v kurátorském módu). */
+export function invalidateLocationsCache(): void {
+  sessionCache.clear();
+}
+
 function getLocalFallback(regionCode: RegionCode, notice?: string): LocationsLoadResult {
   const locations = FALLBACK_LOCATIONS.filter(
     (loc) => loc.countryCode === regionCode && loc.status === 'approved',

@@ -1,23 +1,31 @@
 rules_version = '2';
 
-// Bezpečnostní pravidla Cloud Firestore pro MapyGuess (Fáze 2A).
-// Zkopíruj tento obsah v Firebase Console -> Firestore Database -> Rules -> Publish.
+// Bezpečnostní pravidla Cloud Firestore pro MapyGuess (Fáze 2B – Kurátorský mód).
+// DŮLEŽITÉ: Před publikací ve Firebase Console nahraď e-mail níže SVÝM Google e-mailem,
+// kterým se budeš přihlašovat do /admin!
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Herní lokace: veřejně čitelné pouze schválené záznamy (`status == 'approved'`).
-    // Zápis je pro běžné hráče zablokován – v Fázi 2B ho otevřeme pouze pro ověřeného admina přes Firebase Auth.
-    match /locations/{locationId} {
-      allow read: if resource.data.status == 'approved';
-      allow write: if false;
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'NAHRAD_SVYM_GOOGLE_EMAILEM@gmail.com';
     }
 
-    // Číselník tagů: veřejně čitelný, zápis jen pro admina (v Fázi 2B).
+    // Herní lokace:
+    // - Veřejnost čte jen schválené (`status == 'approved'`)
+    // - Administrátor může číst vše (včetně pending/rejected) a vytvářet/upravovat/mazat
+    match /locations/{locationId} {
+      allow read: if resource.data.status == 'approved' || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Číselník tagů: veřejně čitelný, spravovat ho smí pouze administrátor
     match /tags/{tagSlug} {
       allow read: if true;
-      allow write: if false;
+      allow create, update, delete: if isAdmin();
     }
 
-    // Vše ostatní je ve výchozím stavu zamčeno.
+    // Vše ostatní je ve výchozím stavu zamčeno
     match /{document=**} {
       allow read, write: if false;
     }

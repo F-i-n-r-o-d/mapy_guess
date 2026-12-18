@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { env } from '../config/env';
 
@@ -17,6 +18,7 @@ export function isFirebaseConfigured(): boolean {
 
 let cachedApp: FirebaseApp | null = null;
 let cachedDb: Firestore | null = null;
+let cachedAuth: Auth | null = null;
 
 /**
  * Bezpečně vrátí instanci Firebase App pouze tehdy, jsou-li nastavené proměnné `VITE_FIREBASE_*`.
@@ -40,3 +42,18 @@ export function getFirestoreDb(): Firestore | null {
   cachedDb = getFirestore(app);
   return cachedDb;
 }
+
+/**
+ * Vrátí instanci Firebase Auth (pro přihlášení administrátora do kurátorského módu).
+ */
+export function getFirebaseAuth(): Auth | null {
+  if (cachedAuth) return cachedAuth;
+  const app = getFirebaseApp();
+  if (!app) return null;
+
+  cachedAuth = getAuth(app);
+  return cachedAuth;
+}
+
+export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.setCustomParameters({ prompt: 'select_account' });

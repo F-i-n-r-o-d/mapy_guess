@@ -218,6 +218,7 @@ export function CuratorWorkspace({
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingTag, setIsCreatingTag] = useState(false);
+  const [viewResetCount, setViewResetCount] = useState(0);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'warning' | 'error';
     text: string;
@@ -602,15 +603,27 @@ export function CuratorWorkspace({
               )}
             </div>
 
-            <a
-              href={googleMapsExternalUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors"
-            >
-              Otevřít v Google Maps
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setViewResetCount((prev) => prev + 1)}
+                title="Vrátit Street View zpět na výchozí pozici špendlíku"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-emerald-400" />
+                Zpět na start
+              </button>
+
+              <a
+                href={googleMapsExternalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors"
+              >
+                Otevřít v Google Maps
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
 
           <div className="relative h-[340px] sm:h-[420px] w-full bg-slate-950">
@@ -621,7 +634,7 @@ export function CuratorWorkspace({
               </div>
             )}
             <iframe
-              key={`${coords.lat},${coords.lng},${heading},${pitch},${pano}`}
+              key={`${coords.lat},${coords.lng},${heading},${pitch},${pano},${viewResetCount}`}
               title="Náhled Street View pro kurátora"
               src={streetViewUrl}
               className="w-full h-full border-0"

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "cz-zdakovsky-most-i19",
+    "countryCode": "CZ",
+    "name": "Žďákovský most – silnice I/19 přes Orlík",
+    "regionName": "Jihočeský kraj",
+    "tags": ["silnice", "most", "venkov"],
+    "lat": 49.50446,
+    "lng": 14.18418,
+    "heading": 95,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-podolsky-most-i29",
+    "countryCode": "CZ",
+    "name": "Podolský most – silnice I/29 (Písecko)",
+    "regionName": "Jihočeský kraj",
+    "tags": ["silnice", "most", "venkov"],
+    "lat": 49.35722,
+    "lng": 14.27277,
+    "heading": 260,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-mariansky-most-usti",
+    "countryCode": "CZ",
+    "name": "Ústí nad Labem – Mariánský most",
+    "regionName": "Ústecký kraj",
+    "tags": ["silnice", "most", "mesto"],
+    "lat": 50.66036,
+    "lng": 14.05343,
+    "heading": 150,
+    "pitch": 2,
+    "fov": 90
+  },
+  {
+    "id": "cz-nove-mlyny-i52",
+    "countryCode": "CZ",
+    "name": "Silnice I/52 – hráz Novomlýnských nádrží (Pálava)",
+    "regionName": "Jihomoravský kraj",
+    "tags": ["silnice", "venkov"],
+    "lat": 48.902,
+    "lng": 16.591,
+    "heading": 165,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-buchlovske-kopce-i50",
+    "countryCode": "CZ",
+    "name": "Silnice I/50 – Buchlovské kopce (Chřiby)",
+    "regionName": "Zlínský kraj",
+    "tags": ["silnice", "hory", "venkov"],
+    "lat": 49.102,
+    "lng": 17.315,
+    "heading": 75,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-most-vysocina-d1",
+    "countryCode": "CZ",
+    "name": "Velké Meziříčí – dálniční most Vysočina (D1)",
+    "regionName": "Kraj Vysočina",
+    "tags": ["silnice", "most"],
+    "lat": 49.36071,
+    "lng": 16.01478,
+    "heading": 110,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-radelsky-mlyn-i35",
+    "countryCode": "CZ",
+    "name": "Křižovatka Rádelský mlýn – silnice I/35 × I/65",
+    "regionName": "Liberecký kraj",
+    "tags": ["silnice", "hory"],
+    "lat": 50.68894,
+    "lng": 15.10817,
+    "heading": 20,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-sedlo-skritek-i11",
+    "countryCode": "CZ",
+    "name": "Sedlo Skřítek – silnice I/11 (Jeseníky)",
+    "regionName": "Olomoucký kraj",
+    "tags": ["silnice", "hory", "venkov"],
+    "lat": 49.97381,
+    "lng": 17.17024,
+    "heading": 80,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-becov-nad-teplou-i20",
+    "countryCode": "CZ",
+    "name": "Bečov nad Teplou – silnice I/20 × II/230",
+    "regionName": "Karlovarský kraj",
+    "tags": ["silnice", "mesto"],
+    "lat": 50.08333,
+    "lng": 12.83833,
+    "heading": 35,
+    "pitch": 0,
+    "fov": 90
+  },
+  {
+    "id": "cz-jicin-obchvat-i35",
+    "countryCode": "CZ",
+    "name": "Jičín – křižovatka silnic I/16 a I/35",
+    "regionName": "Královéhradecký kraj",
+    "tags": ["silnice", "mesto"],
+    "lat": 50.43722,
+    "lng": 15.35167,
+    "heading": 290,
+    "pitch": 0,
+    "fov": 90
+  }
+]

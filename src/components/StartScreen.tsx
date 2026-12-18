@@ -2,6 +2,7 @@ import { Clock, Compass, MapPin, Navigation, Play, Trophy } from 'lucide-react';
 import { ROUNDS_PER_GAME, TIME_LIMIT_OPTIONS } from '../config/regions';
 import type { RegionConfig, TimeLimitSeconds } from '../types/game';
 import { formatScore } from '../utils/geo';
+import { AppVersionBadge } from './AppVersionBadge';
 
 interface StartScreenProps {
   region: RegionConfig;
@@ -33,9 +34,12 @@ export function StartScreen({
                 <Compass className="w-6 h-6" />
               </div>
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight text-white">
-                  Mapy<span className="text-emerald-400">Guess</span>
-                </h1>
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                    Mapy<span className="text-emerald-400">Guess</span>
+                  </h1>
+                  <AppVersionBadge />
+                </div>
                 <p className="text-xs text-slate-400">Street View + Mapy.com</p>
               </div>
             </div>

@@ -28,7 +28,7 @@ function MapClickHandler({ onPlaceGuess }: { onPlaceGuess: (coords: LatLng) => v
 }
 
 /**
- * Hlídá změnu velikosti mapového kontejneru (při plynulém zvětšení na hover/klik),
+ * Hlídá změnu velikosti mapového kontejneru (při plynulém zvětšení na hover nebo klik),
  * aby Leaflet průběžně dokreslil všechny dlaždice bez šedých pruhů.
  */
 function MapResizeHandler() {
@@ -93,11 +93,10 @@ export function GuessMap({
     <aside
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`fixed bottom-4 right-4 z-30 flex flex-col rounded-2xl border border-slate-700/90 bg-slate-950/95 shadow-2xl overflow-hidden transition-[width,height] duration-300 ease-out ${
-        isExpanded
+      className={`fixed bottom-4 right-4 z-30 flex flex-col rounded-2xl border border-slate-700/90 bg-slate-950/95 shadow-2xl overflow-hidden transition-[width,height] duration-300 ease-out ${isExpanded
           ? 'w-[min(92vw,560px)] h-[min(64vh,430px)]'
           : 'w-[270px] sm:w-[310px] h-[220px] sm:h-[245px]'
-      }`}
+        }`}
     >
       {/* Horní lišta plovoucí mapy */}
       <div className="flex items-center justify-between px-3 py-2 bg-slate-900/95 border-b border-slate-800 shrink-0 select-none">
@@ -114,11 +113,10 @@ export function GuessMap({
             type="button"
             onClick={() => setIsPinnedExpanded((prev) => !prev)}
             title={isPinnedExpanded ? 'Odepnout a zmenšit mapu' : 'Připnout zvětšenou mapu'}
-            className={`p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-              isPinnedExpanded
+            className={`p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${isPinnedExpanded
                 ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
+              }`}
           >
             {isPinnedExpanded ? (
               <PinOff className="w-3.5 h-3.5" />
@@ -170,11 +168,10 @@ export function GuessMap({
           type="button"
           disabled={!guess}
           onClick={onSubmitGuess}
-          className={`w-full py-2.5 px-4 rounded-xl font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-all ${
-            guess
+          className={`w-full py-2.5 px-4 rounded-xl font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-all ${guess
               ? 'bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 cursor-pointer'
               : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-          }`}
+            }`}
         >
           <Check className="w-4 h-4 stroke-[2.5]" />
           {guess ? 'Hádat' : 'Nejprve vyber bod na mapě'}

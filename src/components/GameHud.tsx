@@ -1,6 +1,7 @@
 import { Clock, Compass, Infinity as InfinityIcon, MapPin, Trophy } from 'lucide-react';
 import type { RegionConfig } from '../types/game';
 import { formatScore } from '../utils/geo';
+import { AppVersionBadge } from './AppVersionBadge';
 
 interface GameHudProps {
   region: RegionConfig;
@@ -37,12 +38,15 @@ export function GameHud({
       {/* Horní řádek: Název hry + aktivní region */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
+          <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
             <Compass className="w-4 h-4" />
           </div>
-          <span className="text-base font-extrabold tracking-tight text-white">
-            Mapy<span className="text-emerald-400">Guess</span>
-          </span>
+          <div className="flex flex-col">
+            <span className="text-base font-extrabold tracking-tight text-white leading-tight">
+              Mapy<span className="text-emerald-400">Guess</span>
+            </span>
+            <AppVersionBadge className="mt-0.5" />
+          </div>
         </div>
 
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700/80 text-slate-200">

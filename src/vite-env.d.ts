@@ -14,3 +14,8 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+declare const __APP_VERSION__: string;
+declare const __APP_BUILD_ENV__: 'production' | 'preview' | 'local';
+declare const __APP_GIT_SHA__: string;
+declare const __APP_GIT_BRANCH__: string;

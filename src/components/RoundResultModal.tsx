@@ -182,6 +182,9 @@ export function RoundResultModal({
               <p className="text-sm text-slate-400 inline-flex items-center gap-1.5 mt-0.5">
                 <MapPin className="w-3.5 h-3.5 text-slate-500" />
                 {result.location.regionName}
+                {result.location.districtName && (
+                  <span className="text-slate-500">• okres {result.location.districtName}</span>
+                )}
               </p>
             </div>
 

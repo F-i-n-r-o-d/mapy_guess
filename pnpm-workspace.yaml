@@ -1,5 +1,7 @@
 allowBuilds:
+  '@firebase/util': true
   esbuild: true
+  protobufjs: true
 
 overrides:
   rollup: npm:@rollup/wasm-node@^4.40.2

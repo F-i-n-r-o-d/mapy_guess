@@ -12,6 +12,24 @@ export type RegionCode = 'CZ' | (string & {});
 /** Nastavitelný časový limit na jedno kolo v sekundách (`null` = bez limitu). */
 export type TimeLimitSeconds = 30 | 60 | 120 | null;
 
+/** Typ prostředí lokace pro přednastavení hry. */
+export type LocationEnvironment = 'city' | 'village' | 'mountains' | 'countryside';
+
+/**
+ * Obtížnost lokace. Prozatím ji nastavuje kurátor/seed,
+ * do budoucna ji půjde dynamicky přepočítávat podle úspěšnosti hráčů.
+ */
+export type LocationDifficulty = 'easy' | 'medium' | 'hard';
+
+/** Schvalovací stav lokace pro kurátorský workflow. */
+export type LocationStatus = 'approved' | 'pending' | 'rejected';
+
+/** Položka číselníku tagů ve Firestore (kolekce `tags`), ID dokumentu = normalizovaný `slug`. */
+export interface LocationTag {
+  slug: string;
+  label: string;
+}
+
 export interface RegionConfig {
   code: RegionCode;
   name: string;
@@ -35,15 +53,28 @@ export interface GameLocation extends LatLng {
   countryCode: RegionCode;
   /** Název lokace zobrazený hráči až po vyhodnocení kola. */
   name: string;
-  /** Kraj nebo oblast pro kontext ve výsledku kola a budoucí filtrování. */
+  /** Kraj pro kontext ve výsledku kola a filtrování. */
   regionName: string;
+  /** Okres pro detailnější filtrování v dalších fázích. */
+  districtName?: string;
   /**
    * Volitelné přesné ID Google Street View panoramatu.
    * Pokud je vyplněno, Embed API otevře přesně toto panorama a `lat,lng` slouží jako záloha.
    */
   pano?: string;
-  /** Volitelné štítky pro budoucí přednastavení hry (např. 'silnice', 'hory', 'most', 'venkov'). */
-  tags?: string[];
+  /** Typ prostředí (město / vesnice / hory / venkov). */
+  environment: LocationEnvironment;
+  /** Počáteční odhad obtížnosti (do budoucna lze automatizovat dle statistik hráčů). */
+  difficulty: LocationDifficulty;
+  /** `true` = v obci nebo v těsné blízkosti obce (~do 1 km); `false` = odlehlý úsek / příroda. */
+  isInhabited: boolean;
+  /** Normalizované slugy doplňkových tagů (např. 'hlavni-tah', 'most'). */
+  tags: string[];
+  /** Stav schválení – běžná hra načítá pouze `'approved'`. */
+  status: LocationStatus;
+  /** Původ záznamu (`seed` vs. `curator`). */
+  source?: 'seed' | 'curator';
+  createdAt?: string;
   /** Výchozí směr pohledu kamery ve stupních (0–360). */
   heading?: number;
   /** Vertikální náklon kamery (-90 až 90). */
@@ -51,6 +82,24 @@ export interface GameLocation extends LatLng {
   /** Zorné pole kamery (10–100). */
   fov?: number;
 }
+
+export interface GameFilters {
+  /** Prázdné pole = povolena všechna prostředí. */
+  environments: LocationEnvironment[];
+  /** `null` = všechny kraje. */
+  regionName: string | null;
+  /** `null` = všechny obtížnosti. */
+  difficulty: LocationDifficulty | null;
+  /** `true` = vynechat odlehlá neobydlená místa (`isInhabited === true`). */
+  onlyInhabited: boolean;
+}
+
+export const DEFAULT_GAME_FILTERS: GameFilters = {
+  environments: [],
+  regionName: null,
+  difficulty: null,
+  onlyInhabited: false,
+};
 
 export interface RoundResult {
   roundNumber: number;

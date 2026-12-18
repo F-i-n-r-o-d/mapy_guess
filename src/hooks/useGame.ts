@@ -1,28 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import rawLocations from '../data/locations.json';
 import {
   DEFAULT_REGION_CODE,
   DEFAULT_TIME_LIMIT_SECONDS,
   getRegionConfig,
   ROUNDS_PER_GAME,
 } from '../config/regions';
-import type {
-  GameLocation,
-  GamePhase,
-  LatLng,
-  RegionCode,
-  RoundResult,
-  TimeLimitSeconds,
+import { filterLocations } from '../services/locationsRepository';
+import {
+  DEFAULT_GAME_FILTERS,
+  type GameFilters,
+  type GameLocation,
+  type GamePhase,
+  type LatLng,
+  type RegionCode,
+  type RoundResult,
+  type TimeLimitSeconds,
 } from '../types/game';
 import { calculateDistanceKm, calculateScore } from '../utils/geo';
 
-const ALL_LOCATIONS: GameLocation[] = rawLocations as GameLocation[];
-
 /**
- * Náhodně zamíchá lokace daného regionu (Fisher–Yates) a vybere požadovaný počet kol.
+ * Náhodně zamíchá pool lokací (Fisher–Yates) a vybere požadovaný počet kol.
  */
-function pickRoundLocations(regionCode: RegionCode, count: number): GameLocation[] {
-  const pool = ALL_LOCATIONS.filter((loc) => loc.countryCode === regionCode);
+function pickRoundLocations(pool: GameLocation[], count: number): GameLocation[] {
   const shuffled = [...pool];
 
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
@@ -33,12 +32,14 @@ function pickRoundLocations(regionCode: RegionCode, count: number): GameLocation
   return shuffled.slice(0, Math.min(count, shuffled.length));
 }
 
-export function useGame(regionCode: RegionCode = DEFAULT_REGION_CODE) {
+export function useGame(
+  availableLocations: GameLocation[],
+  regionCode: RegionCode = DEFAULT_REGION_CODE,
+) {
   const region = useMemo(() => getRegionConfig(regionCode), [regionCode]);
 
-  const [locations, setLocations] = useState<GameLocation[]>(() =>
-    pickRoundLocations(regionCode, ROUNDS_PER_GAME),
-  );
+  const [filters, setFilters] = useState<GameFilters>(DEFAULT_GAME_FILTERS);
+  const [locations, setLocations] = useState<GameLocation[]>([]);
   const [roundIndex, setRoundIndex] = useState(0);
   const [phase, setPhase] = useState<GamePhase>('start');
   const [timeLimitSeconds, setTimeLimitSeconds] = useState<TimeLimitSeconds>(
@@ -49,6 +50,16 @@ export function useGame(regionCode: RegionCode = DEFAULT_REGION_CODE) {
   );
   const [currentGuess, setCurrentGuess] = useState<LatLng | null>(null);
   const [results, setResults] = useState<RoundResult[]>([]);
+
+  const filteredLocations = useMemo(
+    () => filterLocations(availableLocations, filters),
+    [availableLocations, filters],
+  );
+
+  const availableRegions = useMemo(() => {
+    const unique = new Set(availableLocations.map((loc) => loc.regionName));
+    return Array.from(unique).sort((a, b) => a.localeCompare(b, 'cs'));
+  }, [availableLocations]);
 
   const currentLocation = locations[roundIndex];
   const totalRounds = locations.length;
@@ -112,20 +123,26 @@ export function useGame(regionCode: RegionCode = DEFAULT_REGION_CODE) {
 
   const startGame = useCallback(
     (overrideTimeLimit?: TimeLimitSeconds) => {
+      if (filteredLocations.length === 0) return;
+
       const activeLimit = overrideTimeLimit !== undefined ? overrideTimeLimit : timeLimitSeconds;
       if (overrideTimeLimit !== undefined) {
         setTimeLimitSeconds(overrideTimeLimit);
       }
 
-      setLocations(pickRoundLocations(regionCode, ROUNDS_PER_GAME));
+      setLocations(pickRoundLocations(filteredLocations, ROUNDS_PER_GAME));
       setRoundIndex(0);
       setCurrentGuess(null);
       setResults([]);
       setTimeLeftSeconds(activeLimit);
       setPhase('playing');
     },
-    [regionCode, timeLimitSeconds],
+    [filteredLocations, timeLimitSeconds],
   );
+
+  const resetFilters = useCallback(() => {
+    setFilters(DEFAULT_GAME_FILTERS);
+  }, []);
 
   const placeGuess = useCallback(
     (coords: LatLng) => {
@@ -164,6 +181,11 @@ export function useGame(regionCode: RegionCode = DEFAULT_REGION_CODE) {
   return {
     region,
     phase,
+    filters,
+    setFilters,
+    resetFilters,
+    filteredLocations,
+    availableRegions,
     timeLimitSeconds,
     timeLeftSeconds,
     setTimeLimitSeconds,

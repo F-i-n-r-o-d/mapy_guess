@@ -1,15 +1,7 @@
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
+import { getFirestore, type Firestore } from 'firebase/firestore';
 import { env } from '../config/env';
 
-/**
- * Příprava konfigurace pro budoucí napojení Firebase (Fáze 2+:
- * ukládání skóre, autentizace hráčů, žebříčky a vlastní sady lokací).
- *
- * V Fázi 1 zatím balíček `firebase` neinstalujeme, aby zůstal bundle lehký.
- * Až budeme Firebase zapojovat:
- *   1. `pnpm add firebase`
- *   2. Doplnit proměnné `VITE_FIREBASE_*` do `.env.local` a Vercelu
- *   3. Odkomentovat a exportovat `app`, `db` (Firestore) a `auth`.
- */
 export const firebaseConfig = {
   apiKey: env.firebase.apiKey,
   authDomain: env.firebase.authDomain,
@@ -21,4 +13,30 @@ export const firebaseConfig = {
 
 export function isFirebaseConfigured(): boolean {
   return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+}
+
+let cachedApp: FirebaseApp | null = null;
+let cachedDb: Firestore | null = null;
+
+/**
+ * Bezpečně vrátí instanci Firebase App pouze tehdy, jsou-li nastavené proměnné `VITE_FIREBASE_*`.
+ */
+export function getFirebaseApp(): FirebaseApp | null {
+  if (!isFirebaseConfigured()) return null;
+  if (cachedApp) return cachedApp;
+
+  cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  return cachedApp;
+}
+
+/**
+ * Vrátí instanci Firestore (`db`), nebo `null`, pokud Firebase není v aktuálním prostředí nakonfigurován.
+ */
+export function getFirestoreDb(): Firestore | null {
+  if (cachedDb) return cachedDb;
+  const app = getFirebaseApp();
+  if (!app) return null;
+
+  cachedDb = getFirestore(app);
+  return cachedDb;
 }

@@ -7,11 +7,24 @@ import { RoundResultModal } from './components/RoundResultModal';
 import { StartScreen } from './components/StartScreen';
 import { StreetViewCanvas } from './components/StreetViewCanvas';
 import { useGame } from './hooks/useGame';
+import { useLocations } from './hooks/useLocations';
 
 function GameScreen() {
   const {
+    locations: availableLocations,
+    source: dataSource,
+    notice: dataNotice,
+    isLoading: isLoadingLocations,
+  } = useLocations();
+
+  const {
     region,
     phase,
+    filters,
+    setFilters,
+    resetFilters,
+    filteredLocations,
+    availableRegions,
     timeLimitSeconds,
     timeLeftSeconds,
     setTimeLimitSeconds,
@@ -29,7 +42,7 @@ function GameScreen() {
     nextRound,
     restartGame,
     goToStart,
-  } = useGame();
+  } = useGame(availableLocations);
 
   if (phase === 'start') {
     return (
@@ -37,6 +50,15 @@ function GameScreen() {
         region={region}
         selectedTimeLimit={timeLimitSeconds}
         onSelectTimeLimit={setTimeLimitSeconds}
+        filters={filters}
+        onChangeFilters={setFilters}
+        onResetFilters={resetFilters}
+        availableRegions={availableRegions}
+        totalLocationsCount={availableLocations.length}
+        matchingLocationsCount={filteredLocations.length}
+        dataSource={dataSource}
+        dataNotice={dataNotice}
+        isLoadingLocations={isLoadingLocations}
         onStartGame={() => startGame()}
       />
     );

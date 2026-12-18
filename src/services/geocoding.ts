@@ -1,16 +1,25 @@
 import type { LatLng, LocationEnvironment } from '../types/game';
-import { CZECH_REGIONS } from '../utils/czechRandom';
+import {
+  CZECH_REGIONS,
+  getRegionForDistrict,
+  normalizeCzechText,
+  type GeoBounds,
+} from '../utils/czechRandom';
+import { calculateDistanceKm } from '../utils/geo';
 
-export interface MountainDetectionSettings {
+export interface AutoFillSettings {
   /** Poloměr v km kolem bodu, ve kterém hledáme vrcholy/vyvýšeniny (výchozí 5 km). */
-  radiusKm: number;
+  mountainRadiusKm: number;
   /** Minimální nadmořská výška v metrech, nad kterou se oblast označí jako Hory (výchozí 750 m). */
-  minElevationMeters: number;
+  mountainMinElevationMeters: number;
+  /** Maximální odhadovaná vzdálenost ke kraji nejbližší obce v km pro „Obydlené okolí“ (výchozí 1 km). */
+  maxSettlementDistanceKm: number;
 }
 
-export const DEFAULT_MOUNTAIN_SETTINGS: MountainDetectionSettings = {
-  radiusKm: 5,
-  minElevationMeters: 750,
+export const DEFAULT_AUTOFILL_SETTINGS: AutoFillSettings = {
+  mountainRadiusKm: 5,
+  mountainMinElevationMeters: 750,
+  maxSettlementDistanceKm: 1.0,
 };
 
 export interface RoadHint {
@@ -26,6 +35,14 @@ export interface ElevationAnalysis {
   isMountainArea: boolean;
 }
 
+export interface SettlementAnalysis {
+  nearestSettlementName: string | null;
+  /** Odhadovaná vzdálenost ke kraji obce v km (`0` = přímo v zástavbě). */
+  distanceToEdgeKm: number | null;
+  isInsideSettlement: boolean;
+  isInhabited: boolean;
+}
+
 export interface ReverseGeocodeSuggestion {
   name: string;
   regionName: string;
@@ -34,6 +51,7 @@ export interface ReverseGeocodeSuggestion {
   isInhabited: boolean;
   suggestedTags: string[];
   elevation: ElevationAnalysis;
+  settlement: SettlementAnalysis;
 }
 
 interface NominatimAddress {
@@ -45,6 +63,8 @@ interface NominatimAddress {
   city?: string;
   municipality?: string;
   suburb?: string;
+  quarter?: string;
+  neighbourhood?: string;
   county?: string;
   state_district?: string;
   region?: string;
@@ -56,108 +76,19 @@ interface NominatimResponse {
   address?: NominatimAddress;
 }
 
-/** Kompletní 1:1 převodník všech 77 českých okresů -> oficiální kraj (řeší omezení OSM Nominatim). */
-const DISTRICT_TO_REGION: Record<string, string> = {
-  // Hlavní město Praha
-  praha: 'Hlavní město Praha',
-  // Středočeský kraj
-  benesov: 'Středočeský kraj',
-  beroun: 'Středočeský kraj',
-  kladno: 'Středočeský kraj',
-  kolin: 'Středočeský kraj',
-  'kutna hora': 'Středočeský kraj',
-  melnik: 'Středočeský kraj',
-  'mlada boleslav': 'Středočeský kraj',
-  nymburk: 'Středočeský kraj',
-  'praha-vychod': 'Středočeský kraj',
-  'praha-zapad': 'Středočeský kraj',
-  pribram: 'Středočeský kraj',
-  rakovnik: 'Středočeský kraj',
-  // Jihočeský kraj
-  'ceske budejovice': 'Jihočeský kraj',
-  'cesky krumlov': 'Jihočeský kraj',
-  'jindrichuv hradec': 'Jihočeský kraj',
-  pisek: 'Jihočeský kraj',
-  prachatice: 'Jihočeský kraj',
-  strakonice: 'Jihočeský kraj',
-  tabor: 'Jihočeský kraj',
-  // Plzeňský kraj
-  domazlice: 'Plzeňský kraj',
-  klatovy: 'Plzeňský kraj',
-  'plzen-jih': 'Plzeňský kraj',
-  'plzen-mesto': 'Plzeňský kraj',
-  'plzen-sever': 'Plzeňský kraj',
-  rokycany: 'Plzeňský kraj',
-  tachov: 'Plzeňský kraj',
-  // Karlovarský kraj
-  cheb: 'Karlovarský kraj',
-  'karlovy vary': 'Karlovarský kraj',
-  sokolov: 'Karlovarský kraj',
-  // Ústecký kraj
-  decin: 'Ústecký kraj',
-  chomutov: 'Ústecký kraj',
-  litomerice: 'Ústecký kraj',
-  louny: 'Ústecký kraj',
-  most: 'Ústecký kraj',
-  teplice: 'Ústecký kraj',
-  'usti nad labem': 'Ústecký kraj',
-  // Liberecký kraj
-  'ceska lipa': 'Liberecký kraj',
-  'jablonec nad nisou': 'Liberecký kraj',
-  liberec: 'Liberecký kraj',
-  semily: 'Liberecký kraj',
-  // Královéhradecký kraj
-  'hradec kralove': 'Královéhradecký kraj',
-  jicin: 'Královéhradecký kraj',
-  nachod: 'Královéhradecký kraj',
-  'rychnov nad kneznou': 'Královéhradecký kraj',
-  trutnov: 'Královéhradecký kraj',
-  // Pardubický kraj
-  chrudim: 'Pardubický kraj',
-  pardubice: 'Pardubický kraj',
-  svitavy: 'Pardubický kraj',
-  'usti nad orlici': 'Pardubický kraj',
-  // Kraj Vysočina
-  'havlickuv brod': 'Kraj Vysočina',
-  jihlava: 'Kraj Vysočina',
-  pelhrimov: 'Kraj Vysočina',
-  trebic: 'Kraj Vysočina',
-  'zdar nad sazavou': 'Kraj Vysočina',
-  // Jihomoravský kraj
-  blansko: 'Jihomoravský kraj',
-  'brno-mesto': 'Jihomoravský kraj',
-  'brno-venkov': 'Jihomoravský kraj',
-  breclav: 'Jihomoravský kraj',
-  hodonin: 'Jihomoravský kraj',
-  vyskov: 'Jihomoravský kraj',
-  znojmo: 'Jihomoravský kraj',
-  // Olomoucký kraj
-  jesenik: 'Olomoucký kraj',
-  olomouc: 'Olomoucký kraj',
-  prostejov: 'Olomoucký kraj',
-  prerov: 'Olomoucký kraj',
-  sumperk: 'Olomoucký kraj',
-  // Zlínský kraj
-  kromeriz: 'Zlínský kraj',
-  'uherske hradiste': 'Zlínský kraj',
-  vsetin: 'Zlínský kraj',
-  zlin: 'Zlínský kraj',
-  // Moravskoslezský kraj
-  bruntal: 'Moravskoslezský kraj',
-  'frydek-mistek': 'Moravskoslezský kraj',
-  karvina: 'Moravskoslezský kraj',
-  'novy jicin': 'Moravskoslezský kraj',
-  opava: 'Moravskoslezský kraj',
-  'ostrava-mesto': 'Moravskoslezský kraj',
-};
-
-function stripDiacriticsLower(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim();
+interface PhotonFeature {
+  geometry?: { coordinates?: [number, number] };
+  properties?: {
+    name?: string;
+    osm_key?: string;
+    osm_value?: string;
+    countrycode?: string;
+  };
 }
+
+/** Keš pro souřadnice středů obcí a bounding boxy okresů/krajů (šetří dotazy). */
+const settlementCenterCache = new Map<string, LatLng | null>();
+const areaBoundsCache = new Map<string, GeoBounds | null>();
 
 function cleanDistrictName(raw?: string): string {
   if (!raw) return '';
@@ -165,18 +96,15 @@ function cleanDistrictName(raw?: string): string {
 }
 
 function extractDistrictName(addr: NominatimAddress, displayName?: string): string {
-  // 1. Zkus přímá pole z address
   const directCandidates = [addr.county, addr.state_district];
   for (const candidate of directCandidates) {
     if (!candidate) continue;
     const cleaned = cleanDistrictName(candidate);
-    // Ignoruj, pokud jde o samotný kraj místo okresu
     if (cleaned && !cleaned.toLowerCase().includes('kraj')) {
       return cleaned;
     }
   }
 
-  // 2. Zkus najít „okres <Název>“ přímo v display_name (velmi časté v ČR!)
   if (displayName) {
     const match = displayName.match(/okres\s+([^,]+)/i);
     if (match?.[1]) {
@@ -193,21 +121,21 @@ function resolveCzechRegion(
   districtName: string,
   displayName?: string,
 ): string {
-  // 1. Nejspolehlivější zdroj: přímý převod z okresu (77/77 okresů ČR)
+  // 1. Nejspolehlivější zdroj: 1:1 převod z okresu (77/77 okresů ČR)
   if (districtName) {
-    const byDistrict = DISTRICT_TO_REGION[stripDiacriticsLower(districtName)];
+    const byDistrict = getRegionForDistrict(districtName);
     if (byDistrict) return byDistrict;
   }
 
   // 2. Hledej přesný název některého ze 14 krajů v polích address i v celém display_name
-  const haystack = stripDiacriticsLower(
+  const haystack = normalizeCzechText(
     [addr.state, addr.county, addr.state_district, addr.region, displayName]
       .filter(Boolean)
       .join(' | '),
   );
 
   for (const region of CZECH_REGIONS) {
-    if (haystack.includes(stripDiacriticsLower(region))) {
+    if (haystack.includes(normalizeCzechText(region))) {
       return region;
     }
   }
@@ -220,6 +148,176 @@ function resolveCzechRegion(
   }
 
   return '';
+}
+
+/**
+ * Získá a zakešuje přibližný geografický obdélník (`GeoBounds`) daného kraje nebo okresu v ČR.
+ */
+export async function fetchAreaBoundingBox(queryText: string): Promise<GeoBounds | null> {
+  const cacheKey = normalizeCzechText(queryText);
+  if (areaBoundsCache.has(cacheKey)) {
+    return areaBoundsCache.get(cacheKey) ?? null;
+  }
+
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('q', `${queryText}, Česko`);
+    url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('limit', '1');
+    url.searchParams.set('accept-language', 'cs');
+
+    const response = await fetch(url.toString(), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!response.ok) return null;
+    const items = (await response.json()) as Array<{ boundingbox?: [string, string, string, string] }>;
+    const box = items[0]?.boundingbox;
+    if (!box || box.length !== 4) {
+      areaBoundsCache.set(cacheKey, null);
+      return null;
+    }
+
+    const bounds: GeoBounds = {
+      minLat: Number(box[0]),
+      maxLat: Number(box[1]),
+      minLng: Number(box[2]),
+      maxLng: Number(box[3]),
+    };
+
+    if (
+      Number.isNaN(bounds.minLat) ||
+      Number.isNaN(bounds.maxLat) ||
+      Number.isNaN(bounds.minLng) ||
+      Number.isNaN(bounds.maxLng)
+    ) {
+      return null;
+    }
+
+    areaBoundsCache.set(cacheKey, bounds);
+    return bounds;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Vyhledá střed zadané obce/města (zakešováno přes bezplatné Photon API) pro přesný výpočet vzdálenosti.
+ */
+async function lookupSettlementCenter(
+  settlementName: string,
+  districtName: string,
+  biasCoords: LatLng,
+): Promise<LatLng | null> {
+  const cacheKey = normalizeCzechText(`${settlementName}|${districtName}`);
+  if (settlementCenterCache.has(cacheKey)) {
+    return settlementCenterCache.get(cacheKey) ?? null;
+  }
+
+  try {
+    const query = districtName ? `${settlementName} ${districtName}` : settlementName;
+    const url = new URL('https://photon.komoot.io/api/');
+    url.searchParams.set('q', query);
+    url.searchParams.set('lat', String(biasCoords.lat));
+    url.searchParams.set('lon', String(biasCoords.lng));
+    url.searchParams.set('limit', '5');
+
+    const response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(4500),
+    });
+
+    if (!response.ok) return null;
+    const data = (await response.json()) as { features?: PhotonFeature[] };
+    const features = data.features ?? [];
+
+    // Upřednostni záznam typu `place` (město/vesnice) v ČR
+    const placeMatch =
+      features.find(
+        (f) =>
+          f.properties?.countrycode === 'CZ' &&
+          f.properties?.osm_key === 'place' &&
+          Array.isArray(f.geometry?.coordinates),
+      ) ??
+      features.find(
+        (f) => f.properties?.countrycode === 'CZ' && Array.isArray(f.geometry?.coordinates),
+      );
+
+    const coordsArr = placeMatch?.geometry?.coordinates;
+    if (!coordsArr) {
+      settlementCenterCache.set(cacheKey, null);
+      return null;
+    }
+
+    const result: LatLng = { lat: coordsArr[1], lng: coordsArr[0] };
+    settlementCenterCache.set(cacheKey, result);
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+async function analyzeSettlementProximity(
+  coords: LatLng,
+  addr: NominatimAddress,
+  districtName: string,
+  maxSettlementDistanceKm: number,
+  roadHint?: RoadHint,
+): Promise<SettlementAnalysis> {
+  const settlementName =
+    addr.city || addr.town || addr.village || addr.hamlet || addr.municipality || null;
+
+  // 1. Pokud jsme přímo v zástavbě (číslo popisné, čtvrť nebo městská/obecní rezidenční ulice)
+  const isDirectlyBuiltUp = Boolean(
+    addr.house_number ||
+      addr.suburb ||
+      addr.quarter ||
+      addr.neighbourhood ||
+      roadHint?.highwayType === 'residential',
+  );
+
+  if (isDirectlyBuiltUp) {
+    return {
+      nearestSettlementName: settlementName,
+      distanceToEdgeKm: 0,
+      isInsideSettlement: true,
+      isInhabited: true,
+    };
+  }
+
+  // 2. Jinak zjistíme střed nejbližší obce a spočítáme odhadovanou vzdálenost k jejímu okraji
+  if (settlementName) {
+    const center = await lookupSettlementCenter(settlementName, districtName, coords);
+    if (center) {
+      const distToCenterKm = calculateDistanceKm(coords, center);
+      // Odhadovaný poloměr intravilánu podle velikosti sídla, abychom měřili vzdálenost ke kraji obce
+      const estimatedRadiusKm = addr.city
+        ? 1.4
+        : addr.town
+          ? 0.75
+          : addr.village
+            ? 0.35
+            : 0.15;
+      const distanceToEdgeKm = Number(Math.max(0, distToCenterKm - estimatedRadiusKm).toFixed(2));
+      const isInsideSettlement = distanceToEdgeKm === 0;
+
+      return {
+        nearestSettlementName: settlementName,
+        distanceToEdgeKm,
+        isInsideSettlement,
+        isInhabited: distanceToEdgeKm <= maxSettlementDistanceKm,
+      };
+    }
+  }
+
+  // Záložní odhad, pokud lookup selhal
+  const fallbackInhabited = Boolean(addr.road && (addr.city || addr.town || addr.village));
+  return {
+    nearestSettlementName: settlementName,
+    distanceToEdgeKm: null,
+    isInsideSettlement: false,
+    isInhabited: fallbackInhabited,
+  };
 }
 
 /**
@@ -252,10 +350,11 @@ function buildRadialSamplePoints(center: LatLng, radiusKm: number): LatLng[] {
  */
 export async function analyzeNearbyElevation(
   coords: LatLng,
-  settings: MountainDetectionSettings = DEFAULT_MOUNTAIN_SETTINGS,
+  radiusKm: number,
+  minElevationMeters: number,
 ): Promise<ElevationAnalysis> {
   try {
-    const samplePoints = buildRadialSamplePoints(coords, settings.radiusKm);
+    const samplePoints = buildRadialSamplePoints(coords, radiusKm);
     const lats = samplePoints.map((p) => p.lat).join(',');
     const lngs = samplePoints.map((p) => p.lng).join(',');
 
@@ -280,7 +379,7 @@ export async function analyzeNearbyElevation(
     return {
       centerElevationM,
       maxNearbyElevationM,
-      isMountainArea: maxNearbyElevationM >= settings.minElevationMeters,
+      isMountainArea: maxNearbyElevationM >= minElevationMeters,
     };
   } catch {
     return { centerElevationM: null, maxNearbyElevationM: null, isMountainArea: false };
@@ -288,11 +387,12 @@ export async function analyzeNearbyElevation(
 }
 
 /**
- * Bezplatné reverzní geokódování (OSM Nominatim) + analýza nadmořské výšky okolí (Open-Meteo).
+ * Bezplatné reverzní geokódování (OSM Nominatim) + 17bodová analýza výšky (Open-Meteo)
+ * + přesný výpočet vzdálenosti k nejbližší obci (Photon + Haversine).
  */
 export async function reverseGeocodeCzech(
   coords: LatLng,
-  mountainSettings: MountainDetectionSettings = DEFAULT_MOUNTAIN_SETTINGS,
+  settings: AutoFillSettings = DEFAULT_AUTOFILL_SETTINGS,
   roadHint?: RoadHint,
 ): Promise<ReverseGeocodeSuggestion> {
   const nominatimUrl = new URL('https://nominatim.openstreetmap.org/reverse');
@@ -308,7 +408,7 @@ export async function reverseGeocodeCzech(
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(7000),
     }),
-    analyzeNearbyElevation(coords, mountainSettings),
+    analyzeNearbyElevation(coords, settings.mountainRadiusKm, settings.mountainMinElevationMeters),
   ]);
 
   if (!nominatimRes.ok) {
@@ -318,8 +418,18 @@ export async function reverseGeocodeCzech(
   const data = (await nominatimRes.json()) as NominatimResponse;
   const addr = data.address ?? {};
 
-  const settlement =
-    addr.city || addr.town || addr.village || addr.hamlet || addr.municipality || '';
+  const districtName = extractDistrictName(addr, data.display_name);
+  const regionName = resolveCzechRegion(addr, districtName, data.display_name);
+
+  const settlement = await analyzeSettlementProximity(
+    coords,
+    addr,
+    districtName,
+    settings.maxSettlementDistanceKm,
+    roadHint,
+  );
+
+  const settlementLabel = settlement.nearestSettlementName ?? '';
   const roadLabel =
     roadHint?.roadRef && roadHint?.roadName && !roadHint.roadName.includes(roadHint.roadRef)
       ? `${roadHint.roadName} (${roadHint.roadRef})`
@@ -328,29 +438,23 @@ export async function reverseGeocodeCzech(
         : addr.road || roadHint?.roadName || '';
 
   const name =
-    settlement && roadLabel
-      ? `${settlement} – ${roadLabel}`
-      : settlement || roadLabel || data.display_name?.split(',')[0]?.trim() || 'Neznámá lokace';
+    settlementLabel && roadLabel
+      ? `${settlementLabel} – ${roadLabel}`
+      : settlementLabel ||
+        roadLabel ||
+        data.display_name?.split(',')[0]?.trim() ||
+        'Neznámá lokace';
 
-  const districtName = extractDistrictName(addr, data.display_name);
-  const regionName = resolveCzechRegion(addr, districtName, data.display_name);
-
-  // Obydlenost: pokud je bod přímo v obci/ulici s domy nebo jde o rezidenční komunikaci
-  const isInhabited = Boolean(
-    addr.house_number ||
-      addr.suburb ||
-      roadHint?.highwayType === 'residential' ||
-      (addr.road && (addr.city || addr.town || addr.village)),
-  );
-
-  // Prostředí: pokud v nastaveném okruhu existuje bod nad prahovou výškou -> Hory
+  // Prostředí: Hory mají prioritu podle prahu výšky v okolí; jinak město / vesnice / venkov
   let environment: LocationEnvironment = 'countryside';
   if (elevation.isMountainArea) {
     environment = 'mountains';
-  } else if (addr.city || addr.town) {
+  } else if (settlement.isInhabited && (addr.city || addr.town)) {
     environment = 'city';
-  } else if (addr.village || addr.hamlet) {
+  } else if (settlement.isInhabited && (addr.village || addr.hamlet)) {
     environment = 'village';
+  } else if (!settlement.isInhabited) {
+    environment = 'countryside';
   }
 
   const suggestedTags = new Set<string>(['silnice']);
@@ -368,8 +472,9 @@ export async function reverseGeocodeCzech(
     regionName,
     districtName,
     environment,
-    isInhabited,
+    isInhabited: settlement.isInhabited,
     suggestedTags: Array.from(suggestedTags),
     elevation,
+    settlement,
   };
 }

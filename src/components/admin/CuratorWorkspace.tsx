@@ -8,27 +8,35 @@ import {
   Compass,
   Dice5,
   ExternalLink,
+  Home,
   Link2,
   Loader2,
   Lock,
   MapPin,
   Mountain,
   Plus,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Tag,
+  Target,
   X,
 } from 'lucide-react';
 import { DEFAULT_REGION_CODE, getRegionConfig } from '../../config/regions';
 import { createTagAdmin, saveLocationAdmin } from '../../services/adminRepository';
 import {
-  DEFAULT_MOUNTAIN_SETTINGS,
+  DEFAULT_AUTOFILL_SETTINGS,
   reverseGeocodeCzech,
+  type AutoFillSettings,
   type ElevationAnalysis,
-  type MountainDetectionSettings,
+  type ReverseGeocodeSuggestion,
   type RoadHint,
+  type SettlementAnalysis,
 } from '../../services/geocoding';
-import { discoverRandomCzechRoadPoint } from '../../services/roadDiscovery';
+import {
+  discoverTargetedCzechRoadPoint,
+  type InhabitedGeneratorMode,
+} from '../../services/roadDiscovery';
 import type {
   GameLocation,
   LatLng,
@@ -37,7 +45,13 @@ import type {
   LocationStatus,
   LocationTag,
 } from '../../types/game';
-import { CZECH_REGIONS } from '../../utils/czechRandom';
+import {
+  ALL_CZECH_DISTRICTS,
+  CZECH_DISTRICTS_BY_REGION,
+  CZECH_REGIONS,
+  getRegionForDistrict,
+  type CzechRegionName,
+} from '../../utils/czechRandom';
 import { targetMarkerIcon } from '../../utils/mapIcons';
 import { parseStreetViewInput } from '../../utils/streetViewUrl';
 import { normalizeTagSlug } from '../../utils/tags';
@@ -57,14 +71,25 @@ interface CuratorPreferences {
   autoFillMetadata: boolean;
   mountainRadiusKm: number;
   mountainMinElevationMeters: number;
+  maxSettlementDistanceKm: number;
+  generatorRegionName: string | null;
+  generatorDistrictName: string | null;
+  generatorEnvironment: LocationEnvironment | null;
+  generatorInhabitedMode: InhabitedGeneratorMode;
 }
 
-const PREFS_STORAGE_KEY = 'mapyguess_curator_prefs_v1';
+const PREFS_STORAGE_KEY = 'mapyguess_curator_prefs_v2';
 
 const DEFAULT_PREFS: CuratorPreferences = {
   autoFillMetadata: true,
-  mountainRadiusKm: DEFAULT_MOUNTAIN_SETTINGS.radiusKm,
-  mountainMinElevationMeters: DEFAULT_MOUNTAIN_SETTINGS.minElevationMeters,
+  mountainRadiusKm: DEFAULT_AUTOFILL_SETTINGS.mountainRadiusKm,
+  mountainMinElevationMeters: DEFAULT_AUTOFILL_SETTINGS.mountainMinElevationMeters,
+  maxSettlementDistanceKm: DEFAULT_AUTOFILL_SETTINGS.maxSettlementDistanceKm,
+  generatorRegionName: null,
+  generatorDistrictName: null,
+  generatorEnvironment: null,
+  // Výchozí režim: přednostně generovat body do 1 km od kraje obce
+  generatorInhabitedMode: 'inhabited',
 };
 
 function loadCuratorPrefs(): CuratorPreferences {
@@ -72,6 +97,22 @@ function loadCuratorPrefs(): CuratorPreferences {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<CuratorPreferences>;
+
+    const rawEnv = parsed.generatorEnvironment;
+    const generatorEnvironment: LocationEnvironment | null =
+      rawEnv === 'city' ||
+      rawEnv === 'village' ||
+      rawEnv === 'mountains' ||
+      rawEnv === 'countryside'
+        ? rawEnv
+        : null;
+
+    const rawInh = parsed.generatorInhabitedMode;
+    const generatorInhabitedMode: InhabitedGeneratorMode =
+      rawInh === 'any' || rawInh === 'inhabited' || rawInh === 'remote'
+        ? rawInh
+        : DEFAULT_PREFS.generatorInhabitedMode;
+
     return {
       autoFillMetadata:
         typeof parsed.autoFillMetadata === 'boolean'
@@ -86,6 +127,20 @@ function loadCuratorPrefs(): CuratorPreferences {
         parsed.mountainMinElevationMeters >= 200
           ? parsed.mountainMinElevationMeters
           : DEFAULT_PREFS.mountainMinElevationMeters,
+      maxSettlementDistanceKm:
+        typeof parsed.maxSettlementDistanceKm === 'number' && parsed.maxSettlementDistanceKm >= 0
+          ? parsed.maxSettlementDistanceKm
+          : DEFAULT_PREFS.maxSettlementDistanceKm,
+      generatorRegionName:
+        typeof parsed.generatorRegionName === 'string' && parsed.generatorRegionName
+          ? parsed.generatorRegionName
+          : null,
+      generatorDistrictName:
+        typeof parsed.generatorDistrictName === 'string' && parsed.generatorDistrictName
+          ? parsed.generatorDistrictName
+          : null,
+      generatorEnvironment,
+      generatorInhabitedMode,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -139,7 +194,7 @@ export function CuratorWorkspace({
   const regionConfig = useMemo(() => getRegionConfig(DEFAULT_REGION_CODE), []);
 
   const [prefs, setPrefs] = useState<CuratorPreferences>(() => loadCuratorPrefs());
-  const [showPrefsPanel, setShowPrefsPanel] = useState(false);
+  const [showThresholdsPanel, setShowThresholdsPanel] = useState(false);
   const [showAdvancedCamera, setShowAdvancedCamera] = useState(false);
 
   const [coords, setCoords] = useState<LatLng>(regionConfig.center);
@@ -154,27 +209,28 @@ export function CuratorWorkspace({
   const [pano, setPano] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['silnice']);
   const [elevationInfo, setElevationInfo] = useState<ElevationAnalysis | null>(null);
+  const [settlementInfo, setSettlementInfo] = useState<SettlementAnalysis | null>(null);
 
   const [urlInput, setUrlInput] = useState('');
   const [newTagLabel, setNewTagLabel] = useState('');
   const [isDiscoveringRoad, setIsDiscoveringRoad] = useState(false);
+  const [discoveryStatus, setDiscoveryStatus] = useState('Hledám sjízdnou silnici…');
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingTag, setIsCreatingTag] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
-    null,
-  );
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
 
-  // Chrání před souběhem (pokud kurátor klikne 3× rychle po sobě, zapíše se jen poslední dotaz)
   const geocodeReqIdRef = useRef(0);
   const hasAutoInitializedRef = useRef(false);
 
-  // Ukládá nastavení detekce hor do localStorage
   useEffect(() => {
     try {
       window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {
-      // ignoruj chyby storage v privátním režimu
+      // ignoruj chyby storage
     }
   }, [prefs]);
 
@@ -183,36 +239,52 @@ export function CuratorWorkspace({
     [availableTags],
   );
 
+  const generatorDistrictOptions = useMemo(() => {
+    if (
+      prefs.generatorRegionName &&
+      prefs.generatorRegionName in CZECH_DISTRICTS_BY_REGION
+    ) {
+      return CZECH_DISTRICTS_BY_REGION[prefs.generatorRegionName as CzechRegionName];
+    }
+    return ALL_CZECH_DISTRICTS;
+  }, [prefs.generatorRegionName]);
+
+  const autoFillSettings: AutoFillSettings = useMemo(
+    () => ({
+      mountainRadiusKm: prefs.mountainRadiusKm,
+      mountainMinElevationMeters: prefs.mountainMinElevationMeters,
+      maxSettlementDistanceKm: prefs.maxSettlementDistanceKm,
+    }),
+    [prefs.mountainRadiusKm, prefs.mountainMinElevationMeters, prefs.maxSettlementDistanceKm],
+  );
+
+  const applySuggestionToForm = useCallback(
+    (suggestion: ReverseGeocodeSuggestion) => {
+      setName(suggestion.name);
+      if (suggestion.regionName) setRegionName(suggestion.regionName);
+      setDistrictName(suggestion.districtName);
+      setEnvironment(suggestion.environment);
+      setIsInhabited(suggestion.isInhabited);
+      setElevationInfo(suggestion.elevation);
+      setSettlementInfo(suggestion.settlement);
+
+      const validTags = suggestion.suggestedTags.filter((slug) => availableTagSlugs.has(slug));
+      if (validTags.length > 0) {
+        setSelectedTags(validTags);
+      }
+    },
+    [availableTagSlugs],
+  );
+
   const runMetadataAutofill = useCallback(
-    async (
-      targetCoords: LatLng,
-      roadHint?: RoadHint,
-      overrideSettings?: MountainDetectionSettings,
-    ) => {
+    async (targetCoords: LatLng, roadHint?: RoadHint) => {
       const reqId = ++geocodeReqIdRef.current;
       setIsGeocoding(true);
 
-      const mountainSettings: MountainDetectionSettings = overrideSettings ?? {
-        radiusKm: prefs.mountainRadiusKm,
-        minElevationMeters: prefs.mountainMinElevationMeters,
-      };
-
       try {
-        const suggestion = await reverseGeocodeCzech(targetCoords, mountainSettings, roadHint);
+        const suggestion = await reverseGeocodeCzech(targetCoords, autoFillSettings, roadHint);
         if (geocodeReqIdRef.current !== reqId) return;
-
-        setName(suggestion.name);
-        if (suggestion.regionName) setRegionName(suggestion.regionName);
-        setDistrictName(suggestion.districtName);
-        setEnvironment(suggestion.environment);
-        setIsInhabited(suggestion.isInhabited);
-        setElevationInfo(suggestion.elevation);
-
-        // Vybere jen tagy, které existují v číselníku
-        const validTags = suggestion.suggestedTags.filter((slug) => availableTagSlugs.has(slug));
-        if (validTags.length > 0) {
-          setSelectedTags(validTags);
-        }
+        applySuggestionToForm(suggestion);
       } catch (error) {
         if (geocodeReqIdRef.current !== reqId) return;
         setFeedback({
@@ -228,51 +300,78 @@ export function CuratorWorkspace({
         }
       }
     },
-    [prefs.mountainRadiusKm, prefs.mountainMinElevationMeters, availableTagSlugs],
+    [autoFillSettings, applySuggestionToForm],
   );
 
   const handlePickRandomRoad = useCallback(async () => {
     if (editingLocation) onCancelEdit();
+    geocodeReqIdRef.current += 1;
     setIsDiscoveringRoad(true);
+    setDiscoveryStatus('Hledám vhodnou českou silnici…');
     setFeedback(null);
     setElevationInfo(null);
+    setSettlementInfo(null);
 
     try {
-      const discovered = await discoverRandomCzechRoadPoint();
-      setCoords(discovered.coords);
-      setHeading(discovered.heading);
+      const result = await discoverTargetedCzechRoadPoint(
+        {
+          regionName: prefs.generatorRegionName,
+          districtName: prefs.generatorDistrictName,
+          environment: prefs.generatorEnvironment,
+          inhabitedMode: prefs.generatorInhabitedMode,
+          settings: autoFillSettings,
+        },
+        (statusText) => setDiscoveryStatus(statusText),
+      );
+
+      setCoords(result.point.coords);
+      setHeading(result.point.heading);
       setPitch(0);
       setPano('');
-      setName('');
-      setDistrictName('');
 
-      if (!discovered.snappedToRoad) {
-        setFeedback({
-          type: 'error',
-          text: 'Nepodařilo se přichytit bod na silnici (OSRM dočasně nedostupné) – zobrazen náhodný bod. Zkus kliknout znovu nebo vyber silnici na mapě.',
-        });
+      if (result.suggestion && prefs.autoFillMetadata) {
+        applySuggestionToForm(result.suggestion);
+      } else {
+        setName('');
+        setDistrictName('');
       }
 
-      if (prefs.autoFillMetadata) {
-        await runMetadataAutofill(discovered.coords, discovered);
+      if (!result.point.snappedToRoad) {
+        setFeedback({
+          type: 'error',
+          text: 'Nepodařilo se přichytit bod na silnici (OSRM dočasně nedostupné) – zobrazen záložní bod.',
+        });
+      } else if (!result.matchedAllCriteria && result.unmatchedReasons.length > 0) {
+        setFeedback({
+          type: 'warning',
+          text: `Za ${result.attemptsUsed} pokusů se nepodařilo splnit vše (${result.unmatchedReasons.join(', ')}) – zobrazen nejbližší nalezený bod.`,
+        });
       }
     } finally {
       setIsDiscoveringRoad(false);
     }
-  }, [editingLocation, onCancelEdit, prefs.autoFillMetadata, runMetadataAutofill]);
+  }, [
+    editingLocation,
+    onCancelEdit,
+    prefs.generatorRegionName,
+    prefs.generatorDistrictName,
+    prefs.generatorEnvironment,
+    prefs.generatorInhabitedMode,
+    prefs.autoFillMetadata,
+    autoFillSettings,
+    applySuggestionToForm,
+  ]);
 
-  // Při prvním otevření kurátora rovnou najde první reálnou českou silnici
   useEffect(() => {
     if (editingLocation || hasAutoInitializedRef.current) return;
     hasAutoInitializedRef.current = true;
     void handlePickRandomRoad();
   }, [editingLocation, handlePickRandomRoad]);
 
-  // Naplní formulář při otevření existující lokace k editaci
   useEffect(() => {
     if (!editingLocation) return;
 
-    geocodeReqIdRef.current += 1; // zruší případný běžící auto-fill
+    geocodeReqIdRef.current += 1;
     setCoords({ lat: editingLocation.lat, lng: editingLocation.lng });
     setName(editingLocation.name);
     setRegionName(editingLocation.regionName || CZECH_REGIONS[0]);
@@ -285,6 +384,7 @@ export function CuratorWorkspace({
     setPano(editingLocation.pano ?? '');
     setSelectedTags(editingLocation.tags);
     setElevationInfo(null);
+    setSettlementInfo(null);
     setFeedback(null);
   }, [editingLocation]);
 
@@ -307,10 +407,56 @@ export function CuratorWorkspace({
   const previewNewTagSlug = normalizeTagSlug(newTagLabel);
   const duplicateTag = availableTags.find((t) => t.slug === previewNewTagSlug);
 
+  const hasCustomGeneratorCriteria =
+    prefs.generatorRegionName !== null ||
+    prefs.generatorDistrictName !== null ||
+    prefs.generatorEnvironment !== null ||
+    prefs.generatorInhabitedMode !== 'inhabited';
+
+  const handleGeneratorRegionChange = (nextRegion: string) => {
+    const regionVal = nextRegion || null;
+    setPrefs((prev) => {
+      let nextDistrict = prev.generatorDistrictName;
+      if (regionVal && nextDistrict) {
+        const expectedRegion = getRegionForDistrict(nextDistrict);
+        if (expectedRegion !== regionVal) {
+          nextDistrict = null;
+        }
+      }
+      return {
+        ...prev,
+        generatorRegionName: regionVal,
+        generatorDistrictName: nextDistrict,
+      };
+    });
+  };
+
+  const handleGeneratorDistrictChange = (nextDistrict: string) => {
+    const districtVal = nextDistrict || null;
+    setPrefs((prev) => ({
+      ...prev,
+      generatorDistrictName: districtVal,
+      generatorRegionName: districtVal
+        ? (getRegionForDistrict(districtVal) ?? prev.generatorRegionName)
+        : prev.generatorRegionName,
+    }));
+  };
+
+  const resetGeneratorCriteria = () => {
+    setPrefs((prev) => ({
+      ...prev,
+      generatorRegionName: null,
+      generatorDistrictName: null,
+      generatorEnvironment: null,
+      generatorInhabitedMode: 'inhabited',
+    }));
+  };
+
   const handleMapClick = (nextCoords: LatLng) => {
     setCoords(nextCoords);
     setPano('');
     setElevationInfo(null);
+    setSettlementInfo(null);
     setFeedback(null);
 
     if (prefs.autoFillMetadata) {
@@ -335,6 +481,7 @@ export function CuratorWorkspace({
     setPano(parsed.pano ?? '');
     setUrlInput('');
     setElevationInfo(null);
+    setSettlementInfo(null);
     setFeedback({
       type: 'success',
       text: parsed.pano
@@ -381,7 +528,7 @@ export function CuratorWorkspace({
     if (!name.trim()) {
       setFeedback({
         type: 'error',
-        text: 'Vyplň prosím název lokace (můžeš použít tlačítko pro předvyplnění z GPS).',
+        text: 'Vyplň prosím název lokace (můžeš použít tlačítko „Přepočítat z GPS“).',
       });
       return;
     }
@@ -437,9 +584,8 @@ export function CuratorWorkspace({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* LEVÝ SLOUPEC: Živý Street View + interaktivní 2D mapa Mapy.com */}
+      {/* LEVÝ SLOUPEC: Živý Street View + telemetrie + interaktivní 2D mapa Mapy.com */}
       <div className="lg:col-span-7 space-y-4">
-        {/* 360° Street View náhled */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
           <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-xs text-slate-300 font-mono flex-wrap">
@@ -469,11 +615,9 @@ export function CuratorWorkspace({
 
           <div className="relative h-[340px] sm:h-[420px] w-full bg-slate-950">
             {isDiscoveringRoad && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-slate-950/85 backdrop-blur-sm text-slate-200">
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-slate-950/85 backdrop-blur-sm text-slate-200 px-4 text-center">
                 <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
-                <p className="text-xs font-semibold">
-                  Hledám zpevněnou českou silnici v OpenStreetMap…
-                </p>
+                <p className="text-xs font-semibold">{discoveryStatus}</p>
               </div>
             )}
             <iframe
@@ -486,39 +630,77 @@ export function CuratorWorkspace({
             />
           </div>
 
-          {/* Informační lišta s naměřenou nadmořskou výškou */}
-          {elevationInfo && elevationInfo.centerElevationM !== null && (
-            <div className="px-4 py-2 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 flex-wrap text-xs">
-              <div className="flex items-center gap-3 text-slate-400 font-mono">
-                <span>
-                  Výška bodu:{' '}
-                  <strong className="text-slate-200">{elevationInfo.centerElevationM} m n. m.</strong>
-                </span>
-                {elevationInfo.maxNearbyElevationM !== null && (
+          {/* Telemetrická lišta: nadmořská výška + vzdálenost k nejbližší obci */}
+          {(elevationInfo?.centerElevationM !== null || settlementInfo?.nearestSettlementName) && (
+            <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950/75 flex items-center justify-between gap-2 flex-wrap text-xs">
+              <div className="flex items-center gap-3 flex-wrap text-slate-400 font-mono">
+                {elevationInfo && elevationInfo.centerElevationM !== null && (
                   <span>
-                    Max v okolí {prefs.mountainRadiusKm} km:{' '}
-                    <strong
-                      className={
-                        elevationInfo.isMountainArea ? 'text-emerald-300' : 'text-slate-200'
-                      }
-                    >
-                      {elevationInfo.maxNearbyElevationM} m n. m.
-                    </strong>
+                    Výška:{' '}
+                    <strong className="text-slate-200">{elevationInfo.centerElevationM} m</strong>
+                    {elevationInfo.maxNearbyElevationM !== null && (
+                      <>
+                        {' '}
+                        (max {prefs.mountainRadiusKm} km:{' '}
+                        <strong
+                          className={
+                            elevationInfo.isMountainArea ? 'text-emerald-300' : 'text-slate-200'
+                          }
+                        >
+                          {elevationInfo.maxNearbyElevationM} m
+                        </strong>
+                        )
+                      </>
+                    )}
+                  </span>
+                )}
+
+                {settlementInfo?.nearestSettlementName && (
+                  <span>
+                    Obec:{' '}
+                    <strong className="text-slate-200">
+                      {settlementInfo.nearestSettlementName}
+                    </strong>{' '}
+                    {settlementInfo.isInsideSettlement ? (
+                      <span className="text-sky-300">(v zástavbě)</span>
+                    ) : settlementInfo.distanceToEdgeKm !== null ? (
+                      <span
+                        className={
+                          settlementInfo.isInhabited ? 'text-sky-300' : 'text-slate-400'
+                        }
+                      >
+                        (~{settlementInfo.distanceToEdgeKm.toLocaleString('cs-CZ')} km od kraje)
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </div>
 
-              {elevationInfo.isMountainArea && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-2.5 py-0.5 text-[11px] font-semibold">
-                  <Mountain className="w-3 h-3" />
-                  Detekovány Hory (≥ {prefs.mountainMinElevationMeters} m)
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {elevationInfo?.isMountainArea && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
+                    <Mountain className="w-3 h-3" />
+                    Hory
+                  </span>
+                )}
+                {settlementInfo && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      settlementInfo.isInhabited
+                        ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <Home className="w-3 h-3" />
+                    {settlementInfo.isInhabited ? 'Obydlené' : 'Odlehlé'}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Interaktivní 2D mapa Mapy.com pro výběr / doladění polohy */}
+        {/* Interaktivní 2D mapa Mapy.com */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
           <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5">
@@ -545,7 +727,7 @@ export function CuratorWorkspace({
         </div>
       </div>
 
-      {/* PRAVÝ SLOUPEC: Generátor, import URL, nastavení hor, metadata a tagy */}
+      {/* PRAVÝ SLOUPEC: Cílený generátor, prahy, import URL, metadata a tagy */}
       <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900/95 p-5 shadow-xl space-y-4">
         {/* Horní akční lišta */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -567,41 +749,134 @@ export function CuratorWorkspace({
 
             <button
               type="button"
-              onClick={() => setShowPrefsPanel((prev) => !prev)}
-              title="Nastavení automatického předvyplňování a prahu pro Hory"
+              onClick={() => setShowThresholdsPanel((prev) => !prev)}
+              title="Nastavení prahů (vzdálenost k obci, okruh a výška hor)"
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                showPrefsPanel
+                showThresholdsPanel
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                   : 'border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              Hory
+              Prahy
             </button>
 
             <button
               type="button"
               disabled={isDiscoveringRoad}
               onClick={() => void handlePickRandomRoad()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-50 border border-sky-500/35 px-3 py-1.5 text-xs font-semibold text-sky-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-md shadow-sky-500/20 transition-colors cursor-pointer"
             >
               {isDiscoveringRoad ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Dice5 className="w-4 h-4" />
               )}
-              Náhodná silnice v ČR
+              Generovat silnici
             </button>
           </div>
         </div>
 
-        {/* Rozbalitelný panel: Nastavení auto-vyplňování a detekce hor */}
-        {showPrefsPanel && (
+        {/* Panel: Kritéria cíleného generátoru */}
+        {!editingLocation && (
+          <div className="rounded-xl border border-sky-500/25 bg-slate-950/75 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-300 inline-flex items-center gap-1.5">
+                <Target className="w-3.5 h-3.5" />
+                Kritéria generátoru (ostatní se doplní samo)
+              </span>
+
+              {hasCustomGeneratorCriteria && (
+                <button
+                  type="button"
+                  onClick={resetGeneratorCriteria}
+                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Výchozí
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select
+                aria-label="Cílový kraj generátoru"
+                value={prefs.generatorRegionName ?? ''}
+                onChange={(e) => handleGeneratorRegionChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="">Kraj: Náhodný (celá ČR)</option>
+                {CZECH_REGIONS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Cílový okres generátoru"
+                value={prefs.generatorDistrictName ?? ''}
+                onChange={(e) => handleGeneratorDistrictChange(e.target.value)}
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="">Okres: Náhodný</option>
+                {generatorDistrictOptions.map((district) => (
+                  <option key={district} value={district}>
+                    okres {district}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select
+                aria-label="Cílové prostředí generátoru"
+                value={prefs.generatorEnvironment ?? ''}
+                onChange={(e) =>
+                  setPrefs((prev) => ({
+                    ...prev,
+                    generatorEnvironment: e.target.value
+                      ? (e.target.value as LocationEnvironment)
+                      : null,
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="">Prostředí: Jakékoliv</option>
+                <option value="city">Jen Města</option>
+                <option value="village">Jen Vesnice</option>
+                <option value="mountains">Jen Hory</option>
+                <option value="countryside">Jen Venkov</option>
+              </select>
+
+              <select
+                aria-label="Obydlenost generátoru"
+                value={prefs.generatorInhabitedMode}
+                onChange={(e) =>
+                  setPrefs((prev) => ({
+                    ...prev,
+                    generatorInhabitedMode: e.target.value as InhabitedGeneratorMode,
+                  }))
+                }
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="inhabited">
+                  Jen obydlené (≤ {prefs.maxSettlementDistanceKm} km)
+                </option>
+                <option value="any">Obydlenost: Jakákoliv</option>
+                <option value="remote">Jen odlehlá místa</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Rozbalitelný panel: Prahy pro obydlenost, hory a auto-vyplňování */}
+        {showThresholdsPanel && (
           <div className="rounded-xl border border-emerald-500/25 bg-slate-950/90 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5">
-                <Mountain className="w-3.5 h-3.5" />
-                Nastavení předvyplňování a detekce hor
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Prahy automatické detekce
               </span>
               <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
                 <input
@@ -616,10 +891,28 @@ export function CuratorWorkspace({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Okruh hledání vrcholů (km)
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  Obec max (km)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  step={0.2}
+                  value={prefs.maxSettlementDistanceKm}
+                  onChange={(e) => {
+                    const val = Math.max(0, Math.min(10, Number(e.target.value) || 0));
+                    setPrefs((prev) => ({ ...prev, maxSettlementDistanceKm: val }));
+                  }}
+                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  Hory okruh (km)
                 </label>
                 <input
                   type="number"
@@ -631,13 +924,13 @@ export function CuratorWorkspace({
                     const val = Math.max(0, Math.min(25, Number(e.target.value) || 0));
                     setPrefs((prev) => ({ ...prev, mountainRadiusKm: val }));
                   }}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Práh pro Hory (m n. m.)
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  Hory výška (m)
                 </label>
                 <input
                   type="number"
@@ -649,16 +942,16 @@ export function CuratorWorkspace({
                     const val = Math.max(200, Math.min(1600, Number(e.target.value) || 750));
                     setPrefs((prev) => ({ ...prev, mountainMinElevationMeters: val }));
                   }}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
               </div>
             </div>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Pokud v okruhu <strong className="text-slate-300">{prefs.mountainRadiusKm} km</strong>{' '}
-              od bodu existuje místo s výškou alespoň{' '}
-              <strong className="text-slate-300">{prefs.mountainMinElevationMeters} m n. m.</strong>,
-              prostředí se automaticky předvyplní jako <strong className="text-slate-300">Hory</strong>.
+              Obydlené = do <strong className="text-slate-300">{prefs.maxSettlementDistanceKm} km</strong>{' '}
+              od kraje obce. Hory = bod ≥{' '}
+              <strong className="text-slate-300">{prefs.mountainMinElevationMeters} m</strong> v okruhu{' '}
+              <strong className="text-slate-300">{prefs.mountainRadiusKm} km</strong>.
             </p>
           </div>
         )}
@@ -699,11 +992,11 @@ export function CuratorWorkspace({
           {isGeocoding ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Analyzuji polohu, kraj a okolní kopce…
+              Analyzuji kraj, obec a okolní výšku…
             </span>
           ) : (
             <span className="text-[11px] text-slate-500">
-              Hory: ≥ {prefs.mountainMinElevationMeters} m v okruhu {prefs.mountainRadiusKm} km
+              Obec ≤ {prefs.maxSettlementDistanceKm} km • Hory ≥ {prefs.mountainMinElevationMeters} m
             </span>
           )}
 
@@ -755,7 +1048,7 @@ export function CuratorWorkspace({
                 type="text"
                 value={districtName}
                 onChange={(e) => setDistrictName(e.target.value)}
-                placeholder="např. Písek"
+                placeholder="např. Pardubice"
                 className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
               />
             </div>
@@ -814,7 +1107,7 @@ export function CuratorWorkspace({
                 onChange={(e) => setIsInhabited(e.target.checked)}
                 className="h-4 w-4 rounded accent-emerald-500 cursor-pointer"
               />
-              Obydlené okolí (obec / intravilán)
+              Obydlené okolí (≤ {prefs.maxSettlementDistanceKm} km)
             </label>
 
             <div>
@@ -864,7 +1157,6 @@ export function CuratorWorkspace({
               })}
             </div>
 
-            {/* Přidání nového tagu s kontrolou duplicitního slugu */}
             <div className="pt-2 border-t border-slate-800/80 space-y-1">
               <div className="flex gap-2">
                 <input
@@ -974,7 +1266,9 @@ export function CuratorWorkspace({
             className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
               feedback.type === 'success'
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                : feedback.type === 'warning'
+                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
             }`}
           >
             {feedback.text}

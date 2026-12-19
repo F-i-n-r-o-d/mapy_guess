@@ -86,6 +86,9 @@ export interface GameLocation extends LatLng {
   fov?: number;
 }
 
+/** Režim kombinace vybraných tagů: 'or' = sjednocení (alespoň jeden), 'and' = průnik (všechny zároveň). */
+export type TagFilterMode = 'or' | 'and';
+
 export interface GameFilters {
   /** Prázdné pole = povolena všechna prostředí. */
   environments: LocationEnvironment[];
@@ -95,8 +98,10 @@ export interface GameFilters {
   difficulty: LocationDifficulty | null;
   /** `true` = vynechat odlehlá neobydlená místa (`isInhabited === true`). */
   onlyInhabited: boolean;
-  /** Prázdné pole = povoleny všechny tagy; při výběru 1+ platí logické OR. */
+  /** Prázdné pole = povoleny všechny tagy. */
   tags: string[];
+  /** Logická operace mezi více vybranými tagy (výchozí 'or'). */
+  tagMode: TagFilterMode;
 }
 
 export const DEFAULT_GAME_FILTERS: GameFilters = {
@@ -105,6 +110,7 @@ export const DEFAULT_GAME_FILTERS: GameFilters = {
   difficulty: null,
   onlyInhabited: false,
   tags: [],
+  tagMode: 'or',
 };
 
 export interface RoundResult {

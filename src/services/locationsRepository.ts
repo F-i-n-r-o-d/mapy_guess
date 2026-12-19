@@ -220,7 +220,9 @@ export function filterLocationsWithoutTags(
 
 /**
  * Čistá funkce pro filtrování lokací podle nastavení zvoleného hráčem před startem hry.
- * Mezi vybranými tagy platí logické OR; prázdné pole tagů znamená „povolit vše“.
+ * - Prázdné pole tagů znamená „povolit vše“.
+ * - `tagMode === 'or'`: sjednocení (lokace má alespoň jeden z vybraných tagů).
+ * - `tagMode === 'and'`: průnik (lokace má všechny vybrané tagy zároveň).
  */
 export function filterLocations(
   locations: GameLocation[],
@@ -229,6 +231,10 @@ export function filterLocations(
   const baseMatches = filterLocationsWithoutTags(locations, filters);
   if (filters.tags.length === 0) {
     return baseMatches;
+  }
+
+  if (filters.tagMode === 'and') {
+    return baseMatches.filter((loc) => filters.tags.every((tag) => loc.tags.includes(tag)));
   }
 
   return baseMatches.filter((loc) => loc.tags.some((tag) => filters.tags.includes(tag)));

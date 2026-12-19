@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Building2,
   Clock,
@@ -40,10 +40,12 @@ import type {
   LocationEnvironment,
   LocationTag,
   RegionConfig,
+  TagFilterMode,
   TimeLimitSeconds,
 } from '../types/game';
 import { formatScore } from '../utils/geo';
 import { AppVersionBadge } from './AppVersionBadge';
+import { TagLogicSummary } from './TagLogicSummary';
 
 interface StartScreenProps {
   region: RegionConfig;
@@ -171,6 +173,55 @@ export function StartScreen({
     if (!canApplyFilters(nextFilters)) return;
     onChangeFilters(nextFilters);
   };
+
+  const handleTagModeChange = (nextMode: TagFilterMode) => {
+    if (nextMode === filters.tagMode) return;
+    const nextFilters: GameFilters = { ...filters, tagMode: nextMode };
+    if (!canApplyFilters(nextFilters)) return;
+    onChangeFilters(nextFilters);
+  };
+
+  const projectedAndCount = projectCount({ ...filters, tagMode: 'and' });
+  const canSwitchToAnd =
+    filters.tagMode === 'and' || isLoadingLocations || projectedAndCount >= roundsCount;
+
+  const selectedTagObjects = useMemo(() => {
+    const bySlug = new Map(availableTags.map((t) => [t.slug, t]));
+    return filters.tags
+      .map((slug) => bySlug.get(slug))
+      .filter((item): item is LocationTag => Boolean(item));
+  }, [availableTags, filters.tags]);
+
+  // Seřazení tagů sestupně podle počtu odpovídajících lokací (při shodě česky abecedně)
+  const sortedTagEntries = useMemo(() => {
+    return availableTags
+      .map((tag) => {
+        const isSelected = filters.tags.includes(tag.slug);
+        const nextTags = isSelected
+          ? filters.tags.filter((item) => item !== tag.slug)
+          : [...filters.tags, tag.slug];
+        const projected = filterLocations(allLocations, { ...filters, tags: nextTags }).length;
+
+        // V režimu AND při už vybraných tazích ukazuje počet lokací v průniku po přidání tohoto tagu
+        const displayCount =
+          filters.tagMode === 'and' && filters.tags.length > 0 && !isSelected
+            ? projected
+            : (tagCounts[tag.slug] ?? 0);
+
+        return {
+          tag,
+          isSelected,
+          projected,
+          displayCount,
+        };
+      })
+      .sort((a, b) => {
+        if (b.displayCount !== a.displayCount) {
+          return b.displayCount - a.displayCount;
+        }
+        return a.tag.label.localeCompare(b.tag.label, 'cs');
+      });
+  }, [availableTags, allLocations, filters, tagCounts]);
 
   const inhabitedProjectedCount = projectCount({ ...filters, onlyInhabited: true });
   const canToggleOnlyInhabited =
@@ -573,31 +624,63 @@ export function StartScreen({
               />
             </label>
 
-            {/* Filtr podle tagů (logické OR; nevybrané = vše; pod limitem počtu kol = disabled) */}
-            {availableTags.length > 0 && (
-              <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+            {/* Filtr podle tagů (OR / AND přepínač, česká logická věta, řazení podle počtu lokací) */}
+            {sortedTagEntries.length > 0 && (
+              <div className="pt-2.5 border-t border-slate-800/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
                     <Tag className="w-3 h-3 text-emerald-400" />
                     Tagy
                   </span>
-                  <span className="text-[11px] text-slate-500">
-                    {filters.tags.length === 0
-                      ? 'Bez výběru = všechny tagy'
-                      : `Vybráno: ${filters.tags.length} (alespoň jeden)`}
-                  </span>
+
+                  {/* Přepínač logiky OR (sjednocení) vs. AND (průnik) */}
+                  <div
+                    role="group"
+                    aria-label="Logika výběru tagů"
+                    className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleTagModeChange('or')}
+                      className={`rounded-md px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
+                        filters.tagMode === 'or'
+                          ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Alespoň jeden (OR)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canSwitchToAnd}
+                      onClick={() => handleTagModeChange('and')}
+                      title={
+                        !canSwitchToAnd
+                          ? `V režimu AND by zbylo jen ${projectedAndCount} lokací (zvoleno ${roundsCount} kol). Sniž délku hry nebo uprav vybrané tagy.`
+                          : 'Lokace musí mít všechny vybrané tagy zároveň'
+                      }
+                      className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                        filters.tagMode === 'and'
+                          ? 'bg-sky-500/20 text-sky-200 border border-sky-500/35 cursor-pointer'
+                          : !canSwitchToAnd
+                            ? 'text-slate-600 border border-transparent cursor-not-allowed'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent cursor-pointer'
+                      }`}
+                    >
+                      Všechny zároveň (AND)
+                    </button>
+                  </div>
                 </div>
 
+                {/* Přirozená česká věta vysvětlující aktuální logiku podvýběru */}
+                <TagLogicSummary selectedTags={selectedTagObjects} tagMode={filters.tagMode} />
+
                 <div className="flex flex-wrap gap-1.5">
-                  {availableTags.map((tag) => {
-                    const count = tagCounts[tag.slug] ?? 0;
-                    const isSelected = filters.tags.includes(tag.slug);
-                    const nextTags = isSelected
-                      ? filters.tags.filter((item) => item !== tag.slug)
-                      : [...filters.tags, tag.slug];
-                    const projected = projectCount({ ...filters, tags: nextTags });
+                  {sortedTagEntries.map(({ tag, isSelected, projected, displayCount }) => {
                     const isDisabled =
-                      !isLoadingLocations && (count === 0 || projected < roundsCount) && !isSelected;
+                      !isLoadingLocations &&
+                      (displayCount === 0 || projected < roundsCount) &&
+                      !isSelected;
                     const isLockedSelected =
                       !isLoadingLocations && isSelected && projected < roundsCount;
 
@@ -609,7 +692,7 @@ export function StartScreen({
                         onClick={() => toggleTag(tag.slug)}
                         title={
                           isDisabled
-                            ? count === 0
+                            ? displayCount === 0
                               ? 'Žádná lokace s tímto tagem při ostatních filtrech'
                               : `Zbylo by jen ${projected} lokací (zvoleno ${roundsCount} kol). Sniž délku hry.`
                             : isLockedSelected
@@ -618,7 +701,9 @@ export function StartScreen({
                         }
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
                           isSelected
-                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 cursor-pointer'
+                            ? filters.tagMode === 'and'
+                              ? 'border-sky-400 bg-sky-500/20 text-sky-200 cursor-pointer'
+                              : 'border-emerald-400 bg-emerald-500/20 text-emerald-200 cursor-pointer'
                             : isDisabled
                               ? 'border-slate-800/60 bg-slate-950/40 text-slate-600 cursor-not-allowed'
                               : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer'
@@ -628,13 +713,15 @@ export function StartScreen({
                         <span
                           className={`font-mono text-[10px] ${
                             isSelected
-                              ? 'text-emerald-300/90'
+                              ? filters.tagMode === 'and'
+                                ? 'text-sky-300/90'
+                                : 'text-emerald-300/90'
                               : isDisabled
                                 ? 'text-slate-700'
                                 : 'text-slate-500'
                           }`}
                         >
-                          {count}
+                          {displayCount}
                         </span>
                       </button>
                     );

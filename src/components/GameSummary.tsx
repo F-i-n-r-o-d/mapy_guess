@@ -1,8 +1,8 @@
 import { Fragment, useEffect } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Polyline, Tooltip, useMap } from 'react-leaflet';
-import { Award, MapPin, Navigation, RotateCcw, SlidersHorizontal, Trophy } from 'lucide-react';
-import type { RegionConfig, RoundResult } from '../types/game';
+import { Award, MapPin, Navigation, RotateCcw, SlidersHorizontal, Trophy, Zap } from 'lucide-react';
+import type { GameMode, RegionConfig, RoundResult } from '../types/game';
 import { formatDistance, formatScore } from '../utils/geo';
 import { guessMarkerIcon, targetMarkerIcon } from '../utils/mapIcons';
 import { MapyLogoBadge, MapyTileLayer } from './MapyTileLayer';
@@ -10,6 +10,7 @@ import { MapyLogoBadge, MapyTileLayer } from './MapyTileLayer';
 interface GameSummaryProps {
   apiKey: string;
   region: RegionConfig;
+  gameMode: GameMode;
   results: RoundResult[];
   totalScore: number;
   maxPossibleScore: number;
@@ -47,6 +48,7 @@ function FitAllResults({ results, region }: { results: RoundResult[]; region: Re
 export function GameSummary({
   apiKey,
   region,
+  gameMode,
   results,
   totalScore,
   maxPossibleScore,
@@ -69,7 +71,7 @@ export function GameSummary({
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
               <Award className="w-4 h-4" />
-              Hra dokončena • {region.name}
+              Hra dokončena • {region.name} • {gameMode === 'speed' ? 'Rychlík' : 'Klasik'}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Celkový výsledek</h1>
             <p className="text-sm text-slate-400">
@@ -172,12 +174,17 @@ export function GameSummary({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-5 pl-10 sm:pl-0">
+                <div className="flex items-center justify-between sm:justify-end gap-4 pl-10 sm:pl-0">
                   <span className="text-xs font-mono text-slate-400 inline-flex items-center gap-1">
                     <Navigation className="w-3 h-3 text-sky-400" />
                     {item.distanceKm !== null ? formatDistance(item.distanceKm) : 'Čas vypršel'}
                   </span>
-                  <span className="font-mono text-sm font-bold text-emerald-400 tabular-nums min-w-[74px] text-right">
+                  {gameMode === 'speed' && (
+                    <span className="text-xs font-mono text-amber-300 inline-flex items-center gap-0.5">
+                      <Zap className="w-3 h-3 text-amber-400" />+{formatScore(item.timeBonus)}
+                    </span>
+                  )}
+                  <span className="font-mono text-sm font-bold text-emerald-400 tabular-nums min-w-[78px] text-right">
                     +{formatScore(item.score)} b.
                   </span>
                 </div>
@@ -201,7 +208,8 @@ export function GameSummary({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm px-6 py-3 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
             >
               <RotateCcw className="w-4 h-4 stroke-[2.5]" />
-              Hrát znovu (nových 5 lokací)
+              Hrát znovu ({results.length}{' '}
+              {results.length === 1 ? 'kolo' : results.length <= 4 ? 'kola' : 'kol'})
             </button>
           </div>
         </div>

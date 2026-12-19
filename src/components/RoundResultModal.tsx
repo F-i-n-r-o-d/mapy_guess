@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Polyline, Tooltip, useMap } from 'react-leaflet';
-import { ArrowRight, Clock, Flag, MapPin, Navigation, Trophy } from 'lucide-react';
-import type { RegionConfig, RoundResult } from '../types/game';
+import { ArrowRight, Clock, Flag, MapPin, Navigation, Trophy, Zap } from 'lucide-react';
+import type { GameMode, RegionConfig, RoundResult } from '../types/game';
 import { formatDistance, formatScore } from '../utils/geo';
 import { guessMarkerIcon, targetMarkerIcon } from '../utils/mapIcons';
 import { MapyLogoBadge, MapyTileLayer } from './MapyTileLayer';
@@ -10,6 +10,8 @@ import { MapyLogoBadge, MapyTileLayer } from './MapyTileLayer';
 interface RoundResultModalProps {
   apiKey: string;
   region: RegionConfig;
+  gameMode: GameMode;
+  maxRoundScore: number;
   result: RoundResult;
   totalRounds: number;
   onNextRound: () => void;
@@ -65,14 +67,16 @@ function getScoreAccent(
 export function RoundResultModal({
   apiKey,
   region,
+  gameMode,
+  maxRoundScore,
   result,
   totalRounds,
   onNextRound,
 }: RoundResultModalProps) {
   const isLastRound = result.roundNumber >= totalRounds;
   const hasGuess = result.guess !== null;
-  const percentage = Math.round((result.score / region.maxScore) * 100);
-  const accent = getScoreAccent(result.score, region.maxScore, hasGuess);
+  const percentage = maxRoundScore > 0 ? Math.round((result.score / maxRoundScore) * 100) : 0;
+  const accent = getScoreAccent(result.score, maxRoundScore, hasGuess);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -188,28 +192,56 @@ export function RoundResultModal({
               </p>
             </div>
 
-            {/* Karty: Vzdálenost a Body */}
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-4 py-2.5 min-w-[130px]">
+            {/* Karty: Vzdálenost, Rychlost (v módu Rychlík) a Celkové body */}
+            <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 min-w-[126px]">
                 <p className="text-[11px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
                   <Navigation className="w-3 h-3 text-sky-400" />
                   Vzdálenost
                 </p>
-                <p className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
-                  {result.distanceKm !== null ? formatDistance(result.distanceKm) : 'Bez tipu'}
-                </p>
+                {gameMode === 'speed' ? (
+                  <>
+                    <p className="font-mono text-base font-bold text-sky-300 tabular-nums mt-0.5">
+                      +{formatScore(result.distanceScore)} b.
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-400 mt-0.5">
+                      {result.distanceKm !== null ? formatDistance(result.distanceKm) : 'Bez tipu'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-mono text-base font-bold text-white tabular-nums mt-0.5">
+                    {result.distanceKm !== null ? formatDistance(result.distanceKm) : 'Bez tipu'}
+                  </p>
+                )}
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-4 py-2.5 min-w-[140px]">
+              {gameMode === 'speed' && (
+                <div className="rounded-xl border border-amber-500/25 bg-slate-950/80 px-3.5 py-2.5 min-w-[126px]">
+                  <p className="text-[11px] uppercase tracking-wider text-amber-300/90 flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-amber-400" />
+                    Rychlík bonus
+                  </p>
+                  <p className="font-mono text-base font-bold text-amber-300 tabular-nums mt-0.5">
+                    +{formatScore(result.timeBonus)} b.
+                  </p>
+                  <p className="font-mono text-[11px] text-slate-400 mt-0.5">
+                    {result.timedOut
+                      ? 'Nepotvrzeno'
+                      : `Čas ${result.elapsedSeconds.toLocaleString('cs-CZ')} s`}
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2.5 min-w-[136px]">
                 <p className="text-[11px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
                   <Trophy className="w-3 h-3 text-amber-400" />
-                  Získané body
+                  {gameMode === 'speed' ? 'Celkem za kolo' : 'Získané body'}
                 </p>
-                <p className={`font-mono text-lg font-bold tabular-nums mt-0.5 ${accent.text}`}>
+                <p className={`font-mono text-base font-bold tabular-nums mt-0.5 ${accent.text}`}>
                   +{formatScore(result.score)}
                   <span className="text-xs text-slate-500 font-normal">
                     {' '}
-                    / {formatScore(region.maxScore)}
+                    / {formatScore(maxRoundScore)}
                   </span>
                 </p>
               </div>

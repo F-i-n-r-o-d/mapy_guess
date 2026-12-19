@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Building2,
   Clock,
@@ -5,22 +6,36 @@ import {
   Database,
   Filter,
   HardDrive,
+  HelpCircle,
   Home,
   Loader2,
   MapPin,
+  Minus,
   Mountain,
   Navigation,
   Play,
+  Plus,
   RotateCcw,
   Shield,
   Tag,
   Trees,
   Trophy,
+  Zap,
 } from 'lucide-react';
-import { ROUNDS_PER_GAME, TIME_LIMIT_OPTIONS } from '../config/regions';
-import type { LocationsDataSource } from '../services/locationsRepository';
+import {
+  GAME_MODE_OPTIONS,
+  MAX_ROUNDS_PER_GAME,
+  MIN_ROUNDS_PER_GAME,
+  TIME_LIMIT_OPTIONS,
+} from '../config/regions';
+import {
+  filterLocations,
+  type LocationsDataSource,
+} from '../services/locationsRepository';
 import type {
   GameFilters,
+  GameLocation,
+  GameMode,
   LocationDifficulty,
   LocationEnvironment,
   LocationTag,
@@ -32,11 +47,18 @@ import { AppVersionBadge } from './AppVersionBadge';
 
 interface StartScreenProps {
   region: RegionConfig;
+  gameMode: GameMode;
+  onSelectGameMode: (mode: GameMode) => void;
+  maxRoundScore: number;
+  roundsCount: number;
+  maxSelectableRounds: number;
+  onChangeRoundsCount: (count: number) => void;
   selectedTimeLimit: TimeLimitSeconds;
   onSelectTimeLimit: (limit: TimeLimitSeconds) => void;
   filters: GameFilters;
   onChangeFilters: (next: GameFilters) => void;
   onResetFilters: () => void;
+  allLocations: GameLocation[];
   availableRegions: string[];
   availableTags: LocationTag[];
   tagCounts: Record<string, number>;
@@ -75,11 +97,18 @@ function formatRoundsLabel(count: number): string {
 
 export function StartScreen({
   region,
+  gameMode,
+  onSelectGameMode,
+  maxRoundScore,
+  roundsCount,
+  maxSelectableRounds,
+  onChangeRoundsCount,
   selectedTimeLimit,
   onSelectTimeLimit,
   filters,
   onChangeFilters,
   onResetFilters,
+  allLocations,
   availableRegions,
   availableTags,
   tagCounts,
@@ -91,7 +120,14 @@ export function StartScreen({
   onStartGame,
   onOpenAdmin,
 }: StartScreenProps) {
-  const plannedRounds = Math.min(ROUNDS_PER_GAME, matchingLocationsCount);
+  const [openHintMode, setOpenHintMode] = useState<GameMode | null>(null);
+
+  const effectiveMaxRounds = Math.max(
+    MIN_ROUNDS_PER_GAME,
+    Math.min(MAX_ROUNDS_PER_GAME, maxSelectableRounds || MAX_ROUNDS_PER_GAME),
+  );
+  const plannedRounds = Math.min(roundsCount, matchingLocationsCount);
+
   const hasActiveFilters =
     filters.environments.length > 0 ||
     filters.regionName !== null ||
@@ -99,16 +135,27 @@ export function StartScreen({
     filters.onlyInhabited ||
     filters.tags.length > 0;
 
+  // Pomocná funkce: spočítá, kolik lokací by zbylo po aplikaci daného filtru
+  const projectCount = (nextFilters: GameFilters): number =>
+    filterLocations(allLocations, nextFilters).length;
+
+  const canApplyFilters = (nextFilters: GameFilters): boolean => {
+    if (isLoadingLocations) return false;
+    return projectCount(nextFilters) >= roundsCount;
+  };
+
   const toggleEnvironment = (envValue: LocationEnvironment) => {
     const exists = filters.environments.includes(envValue);
     const nextEnvironments = exists
       ? filters.environments.filter((item) => item !== envValue)
       : [...filters.environments, envValue];
 
-    onChangeFilters({
+    const nextFilters: GameFilters = {
       ...filters,
       environments: nextEnvironments,
-    });
+    };
+    if (!canApplyFilters(nextFilters)) return;
+    onChangeFilters(nextFilters);
   };
 
   const toggleTag = (slug: string) => {
@@ -117,13 +164,19 @@ export function StartScreen({
       ? filters.tags.filter((item) => item !== slug)
       : [...filters.tags, slug];
 
-    onChangeFilters({
+    const nextFilters: GameFilters = {
       ...filters,
       tags: nextTags,
-    });
+    };
+    if (!canApplyFilters(nextFilters)) return;
+    onChangeFilters(nextFilters);
   };
 
-  const canStart = !isLoadingLocations && matchingLocationsCount > 0;
+  const inhabitedProjectedCount = projectCount({ ...filters, onlyInhabited: true });
+  const canToggleOnlyInhabited =
+    filters.onlyInhabited || inhabitedProjectedCount >= roundsCount;
+
+  const canStart = !isLoadingLocations && matchingLocationsCount >= roundsCount && plannedRounds > 0;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
@@ -190,24 +243,64 @@ export function StartScreen({
             silnici pro indicie a co nejpřesněji označ svou polohu v mapě Mapy.com.
           </p>
 
-          {/* Rychlý přehled parametrů hry */}
-          <div className="grid grid-cols-2 gap-3 pt-0.5">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 flex items-center gap-2.5">
-              <Navigation className="w-4 h-4 text-sky-400 shrink-0" />
-              <div>
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Délka hry</p>
-                <p className="font-mono text-sm font-bold text-white">
-                  {isLoadingLocations ? '—' : formatRoundsLabel(plannedRounds)}
-                </p>
+          {/* Přehled parametrů hry: Editovatelná délka hry (1–20) + dynamické maximum bodů */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <Navigation className="w-4 h-4 text-sky-400 shrink-0" />
+                <div>
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Délka hry</p>
+                  <p className="text-[11px] text-slate-500">
+                    1–{effectiveMaxRounds} {effectiveMaxRounds === 1 ? 'kolo' : 'kol'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={isLoadingLocations || roundsCount <= MIN_ROUNDS_PER_GAME}
+                  onClick={() => onChangeRoundsCount(roundsCount - 1)}
+                  aria-label="Snížit počet kol"
+                  className="w-7 h-7 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="number"
+                  aria-label="Počet kol"
+                  min={MIN_ROUNDS_PER_GAME}
+                  max={effectiveMaxRounds}
+                  disabled={isLoadingLocations}
+                  value={roundsCount}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) onChangeRoundsCount(parsed);
+                  }}
+                  className="w-12 rounded-lg border border-slate-700/80 bg-slate-900 py-1 text-center font-mono text-sm font-bold text-white focus:border-emerald-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isLoadingLocations || roundsCount >= effectiveMaxRounds}
+                  onClick={() => onChangeRoundsCount(roundsCount + 1)}
+                  aria-label="Zvýšit počet kol"
+                  className="w-7 h-7 rounded-lg border border-slate-800 bg-slate-900 hover:bg-slate-800 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 flex items-center gap-2.5">
               <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">Maximum</p>
+                <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Maximum ({gameMode === 'speed' ? 'Rychlík' : 'Klasik'})
+                </p>
                 <p className="font-mono text-sm font-bold text-white">
-                  {isLoadingLocations ? '—' : `${formatScore(plannedRounds * region.maxScore)} b.`}
+                  {isLoadingLocations
+                    ? '—'
+                    : `${formatScore(roundsCount * maxRoundScore)} b.`}
                 </p>
               </div>
             </div>
@@ -215,8 +308,90 @@ export function StartScreen({
         </div>
 
         {/* Nastavení hry */}
-        <div className="p-6 sm:p-8 space-y-6">
-          {/* 1. Časový limit */}
+        <div className="p-6 sm:p-8 space-y-5">
+          {/* 1. Herní mód (Klasik vs. Rychlík) s hinty */}
+          <div className="space-y-2.5">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              Mód počítání skóre
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {GAME_MODE_OPTIONS.map((option) => {
+                const isSelected = option.value === gameMode;
+                const isHintOpen = openHintMode === option.value;
+
+                return (
+                  <div key={option.value} className="relative">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onSelectGameMode(option.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectGameMode(option.value);
+                        }
+                      }}
+                      className={`rounded-xl border px-3.5 py-2.5 transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? option.value === 'speed'
+                            ? 'border-amber-400 bg-amber-500/15 text-white shadow-lg shadow-amber-500/10'
+                            : 'border-emerald-400 bg-emerald-500/15 text-white shadow-lg shadow-emerald-500/10'
+                          : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700 hover:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            option.value === 'speed'
+                              ? isSelected
+                                ? 'bg-amber-500/25 text-amber-300'
+                                : 'bg-slate-900 text-amber-400/70'
+                              : isSelected
+                                ? 'bg-emerald-500/25 text-emerald-300'
+                                : 'bg-slate-900 text-emerald-400/70'
+                          }`}
+                        >
+                          {option.value === 'speed' ? (
+                            <Zap className="w-4 h-4" />
+                          ) : (
+                            <Compass className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold leading-tight">{option.label}</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">{option.shortHint}</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-label={`Nápověda k módu ${option.label}`}
+                        onMouseEnter={() => setOpenHintMode(option.value)}
+                        onMouseLeave={() => setOpenHintMode((prev) => (prev === option.value ? null : prev))}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenHintMode((prev) => (prev === option.value ? null : option.value));
+                        }}
+                        className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+                      >
+                        <HelpCircle className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {isHintOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-slate-300 leading-relaxed shadow-2xl">
+                        {option.tooltip}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Časový limit */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
@@ -224,7 +399,9 @@ export function StartScreen({
                 Časový limit na kolo
               </label>
               <span className="text-xs text-slate-500">
-                Po vypršení se započítá aktuální špendlík
+                {gameMode === 'speed'
+                  ? 'Rychlejší potvrzení = vyšší bonus za čas'
+                  : 'Po vypršení se započítá aktuální špendlík'}
               </span>
             </div>
 
@@ -257,7 +434,7 @@ export function StartScreen({
             </div>
           </div>
 
-          {/* 2. Filtry lokací */}
+          {/* 3. Filtry lokací (obousměrně propojené s délkou hry) */}
           <div className="space-y-3.5 rounded-2xl border border-slate-800/90 bg-slate-950/60 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
@@ -281,15 +458,29 @@ export function StartScreen({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {ENVIRONMENT_OPTIONS.map(({ value, label, Icon }) => {
                 const isActive = filters.environments.includes(value);
+                const nextEnvironments = isActive
+                  ? filters.environments.filter((item) => item !== value)
+                  : [...filters.environments, value];
+                const projected = projectCount({ ...filters, environments: nextEnvironments });
+                const isDisabled = !isLoadingLocations && projected < roundsCount;
+
                 return (
                   <button
                     key={value}
                     type="button"
+                    disabled={isDisabled}
                     onClick={() => toggleEnvironment(value)}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                    title={
+                      isDisabled
+                        ? `Zbylo by jen ${projected} lokací (potřeba alespoň ${roundsCount}). Sniž délku hry.`
+                        : undefined
+                    }
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
                       isActive
-                        ? 'border-sky-400 bg-sky-500/15 text-sky-200'
-                        : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white'
+                        ? 'border-sky-400 bg-sky-500/15 text-sky-200 cursor-pointer'
+                        : isDisabled
+                          ? 'border-slate-800/60 bg-slate-950/40 text-slate-600 cursor-not-allowed'
+                          : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white cursor-pointer'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -304,63 +495,85 @@ export function StartScreen({
               <select
                 aria-label="Filtr podle kraje"
                 value={filters.regionName ?? ''}
-                onChange={(e) =>
-                  onChangeFilters({
-                    ...filters,
-                    regionName: e.target.value ? e.target.value : null,
-                  })
-                }
+                onChange={(e) => {
+                  const nextRegion = e.target.value ? e.target.value : null;
+                  const nextFilters = { ...filters, regionName: nextRegion };
+                  if (!canApplyFilters(nextFilters)) return;
+                  onChangeFilters(nextFilters);
+                }}
                 className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 focus:border-emerald-400 focus:outline-none"
               >
                 <option value="">Všechny kraje</option>
-                {availableRegions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
+                {availableRegions.map((name) => {
+                  const projected = projectCount({ ...filters, regionName: name });
+                  const disabled = !isLoadingLocations && projected < roundsCount && filters.regionName !== name;
+                  return (
+                    <option key={name} value={name} disabled={disabled}>
+                      {name} ({projected})
+                    </option>
+                  );
+                })}
               </select>
 
               <select
                 aria-label="Filtr podle obtížnosti"
                 value={filters.difficulty ?? ''}
-                onChange={(e) =>
-                  onChangeFilters({
-                    ...filters,
-                    difficulty: e.target.value
-                      ? (e.target.value as LocationDifficulty)
-                      : null,
-                  })
-                }
+                onChange={(e) => {
+                  const nextDiff = e.target.value
+                    ? (e.target.value as LocationDifficulty)
+                    : null;
+                  const nextFilters = { ...filters, difficulty: nextDiff };
+                  if (!canApplyFilters(nextFilters)) return;
+                  onChangeFilters(nextFilters);
+                }}
                 className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 focus:border-emerald-400 focus:outline-none"
               >
-                {DIFFICULTY_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
+                {DIFFICULTY_OPTIONS.map((opt) => {
+                  const nextDiff = opt.value ? (opt.value as LocationDifficulty) : null;
+                  const projected = projectCount({ ...filters, difficulty: nextDiff });
+                  const disabled =
+                    Boolean(nextDiff) &&
+                    !isLoadingLocations &&
+                    projected < roundsCount &&
+                    filters.difficulty !== nextDiff;
+                  return (
+                    <option key={opt.label} value={opt.value} disabled={disabled}>
+                      {nextDiff ? `${opt.label} (${projected})` : opt.label}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
             {/* Přepínač obydlenosti */}
-            <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer select-none">
+            <label
+              title={
+                !canToggleOnlyInhabited
+                  ? `Obydlených lokací je při těchto filtrech jen ${inhabitedProjectedCount} (potřeba alespoň ${roundsCount}). Sniž délku hry.`
+                  : undefined
+              }
+              className={`flex items-center justify-between gap-3 pt-1 select-none ${
+                canToggleOnlyInhabited ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
+              }`}
+            >
               <span className="text-xs text-slate-300">
                 Vynechat odlehlá neobydlená místa{' '}
                 <span className="text-slate-500">(ponechat jen obce a blízké okolí)</span>
               </span>
               <input
                 type="checkbox"
+                disabled={!canToggleOnlyInhabited}
                 checked={filters.onlyInhabited}
-                onChange={(e) =>
-                  onChangeFilters({
-                    ...filters,
-                    onlyInhabited: e.target.checked,
-                  })
-                }
-                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-emerald-500 cursor-pointer"
+                onChange={(e) => {
+                  const nextFilters = { ...filters, onlyInhabited: e.target.checked };
+                  if (!canApplyFilters(nextFilters)) return;
+                  onChangeFilters(nextFilters);
+                }}
+                className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-emerald-500 cursor-pointer disabled:cursor-not-allowed"
               />
             </label>
 
-            {/* Filtr podle tagů (logické OR; nevybrané = vše; 0 lokací = disabled) */}
+            {/* Filtr podle tagů (logické OR; nevybrané = vše; pod limitem počtu kol = disabled) */}
             {availableTags.length > 0 && (
               <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -379,19 +592,33 @@ export function StartScreen({
                   {availableTags.map((tag) => {
                     const count = tagCounts[tag.slug] ?? 0;
                     const isSelected = filters.tags.includes(tag.slug);
-                    const isDisabled = count === 0 && !isSelected;
+                    const nextTags = isSelected
+                      ? filters.tags.filter((item) => item !== tag.slug)
+                      : [...filters.tags, tag.slug];
+                    const projected = projectCount({ ...filters, tags: nextTags });
+                    const isDisabled =
+                      !isLoadingLocations && (count === 0 || projected < roundsCount) && !isSelected;
+                    const isLockedSelected =
+                      !isLoadingLocations && isSelected && projected < roundsCount;
 
                     return (
                       <button
                         key={tag.slug}
                         type="button"
-                        disabled={isDisabled}
+                        disabled={isDisabled || isLockedSelected}
                         onClick={() => toggleTag(tag.slug)}
+                        title={
+                          isDisabled
+                            ? count === 0
+                              ? 'Žádná lokace s tímto tagem při ostatních filtrech'
+                              : `Zbylo by jen ${projected} lokací (zvoleno ${roundsCount} kol). Sniž délku hry.`
+                            : isLockedSelected
+                              ? `Odznačením by zbylo méně než ${roundsCount} lokací.`
+                              : undefined
+                        }
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
                           isSelected
-                            ? count === 0
-                              ? 'border-amber-400/70 bg-amber-500/15 text-amber-200 cursor-pointer'
-                              : 'border-emerald-400 bg-emerald-500/20 text-emerald-200 cursor-pointer'
+                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 cursor-pointer'
                             : isDisabled
                               ? 'border-slate-800/60 bg-slate-950/40 text-slate-600 cursor-not-allowed'
                               : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer'
@@ -401,9 +628,7 @@ export function StartScreen({
                         <span
                           className={`font-mono text-[10px] ${
                             isSelected
-                              ? count === 0
-                                ? 'text-amber-300/90'
-                                : 'text-emerald-300/90'
+                              ? 'text-emerald-300/90'
                               : isDisabled
                                 ? 'text-slate-700'
                                 : 'text-slate-500'
@@ -419,22 +644,23 @@ export function StartScreen({
             )}
 
             {/* Živé počítadlo odpovídajících lokací */}
-            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap text-xs">
               {isLoadingLocations ? (
                 <span className="text-slate-400 inline-flex items-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                   Načítám dostupné lokace…
                 </span>
-              ) : matchingLocationsCount > 0 ? (
-                <span className="text-slate-400">
-                  Odpovídá{' '}
-                  <strong className="font-mono text-emerald-300">{matchingLocationsCount}</strong> z{' '}
-                  <span className="font-mono text-slate-300">{totalLocationsCount}</span> lokací
-                </span>
               ) : (
-                <span className="text-amber-300 font-medium">
-                  Žádná lokace neodpovídá této kombinaci filtrů – zkus je uvolnit.
-                </span>
+                <>
+                  <span className="text-slate-400">
+                    Odpovídá{' '}
+                    <strong className="font-mono text-emerald-300">{matchingLocationsCount}</strong>{' '}
+                    z <span className="font-mono text-slate-300">{totalLocationsCount}</span> lokací
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Pro užší filtry sniž délku hry (min. 1 kolo)
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -457,7 +683,8 @@ export function StartScreen({
             ) : (
               <>
                 <Play className="w-5 h-5 fill-current" />
-                Spustit hru ({formatRoundsLabel(plannedRounds)})
+                Spustit hru ({formatRoundsLabel(plannedRounds)} •{' '}
+                {gameMode === 'speed' ? 'Rychlík' : 'Klasik'})
               </>
             )}
           </button>

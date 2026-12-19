@@ -12,6 +12,9 @@ export type RegionCode = 'CZ' | (string & {});
 /** Nastavitelný časový limit na jedno kolo v sekundách (`null` = bez limitu). */
 export type TimeLimitSeconds = 30 | 60 | 120 | null;
 
+/** Herní mód počítání skóre: 'classic' (jen vzdálenost) vs. 'speed' (Rychlík = vzdálenost + bonus za čas). */
+export type GameMode = 'classic' | 'speed';
+
 /** Typ prostředí lokace pro přednastavení hry. */
 export type LocationEnvironment = 'city' | 'village' | 'mountains' | 'countryside';
 
@@ -111,7 +114,14 @@ export interface RoundResult {
   guess: LatLng | null;
   /** `null`, pokud nebyl umístěn žádný tip. */
   distanceKm: number | null;
+  /** Body získané za vzdálenost (0–5 000). */
+  distanceScore: number;
+  /** Bonusové body za rychlost v módu Rychlík (0–5 000; v Klasiku nebo při vypršení času vždy 0). */
+  timeBonus: number;
+  /** Celkové body za kolo (`distanceScore + timeBonus`). */
   score: number;
+  /** Doba strávená v kole v sekundách (zaokrouhleno na desetiny). */
+  elapsedSeconds: number;
   /** `true`, pokud kolo ukončil časový limit. */
   timedOut: boolean;
 }

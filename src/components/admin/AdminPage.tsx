@@ -262,7 +262,7 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4 flex-wrap">
+        <div className="w-full px-4 sm:px-6 py-3 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -297,7 +297,7 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
         </div>
       </header>
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-5">
+      <main className="w-full px-4 sm:px-6 py-5 flex-1 space-y-5">
         {permissionDenied ? (
           <div className="max-w-xl mx-auto rounded-2xl border border-rose-500/30 bg-rose-950/20 p-6 space-y-3">
             <div className="flex items-center gap-2.5 text-rose-400">

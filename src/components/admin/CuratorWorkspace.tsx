@@ -16,6 +16,7 @@ import {
   Mountain,
   Plus,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Tag,
@@ -27,8 +28,10 @@ import { createTagAdmin, saveLocationAdmin } from '../../services/adminRepositor
 import {
   DEFAULT_AUTOFILL_SETTINGS,
   reverseGeocodeCzech,
+  searchCzechPlaces,
   type AutoFillSettings,
   type ElevationAnalysis,
+  type PlaceSearchResult,
   type ReverseGeocodeSuggestion,
   type RoadHint,
   type SettlementAnalysis,
@@ -78,6 +81,13 @@ interface CuratorPreferences {
   generatorInhabitedMode: InhabitedGeneratorMode;
 }
 
+interface MapFlyTarget {
+  lat: number;
+  lng: number;
+  zoom: number;
+  nonce: number;
+}
+
 const PREFS_STORAGE_KEY = 'mapyguess_curator_prefs_v2';
 
 const DEFAULT_PREFS: CuratorPreferences = {
@@ -88,7 +98,6 @@ const DEFAULT_PREFS: CuratorPreferences = {
   generatorRegionName: null,
   generatorDistrictName: null,
   generatorEnvironment: null,
-  // Výchozí režim: přednostně generovat body do 1 km od kraje obce
   generatorInhabitedMode: 'inhabited',
 };
 
@@ -172,12 +181,35 @@ function MapClickPicker({ onPick }: { onPick: (coords: LatLng) => void }) {
   return null;
 }
 
-function MapCenterSync({ coords }: { coords: LatLng }) {
+function MapViewportController({
+  coords,
+  flyTarget,
+}: {
+  coords: LatLng;
+  flyTarget: MapFlyTarget | null;
+}) {
   const map = useMap();
 
+  // Pohlídá změnu velikosti kontejneru (např. změna šířky okna)
+  useEffect(() => {
+    const container = map.getContainer();
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [map]);
+
+  // Posun mapy na nový špendlík (při generování / kliknutí / editaci)
   useEffect(() => {
     map.panTo([coords.lat, coords.lng], { animate: true });
   }, [map, coords.lat, coords.lng]);
+
+  // Plynulé přiblížení mapy při výběru výsledku z vyhledávání (bez změny špendlíku)
+  useEffect(() => {
+    if (!flyTarget) return;
+    map.flyTo([flyTarget.lat, flyTarget.lng], flyTarget.zoom, { duration: 0.7 });
+  }, [map, flyTarget]);
 
   return null;
 }
@@ -198,6 +230,7 @@ export function CuratorWorkspace({
   const [showAdvancedCamera, setShowAdvancedCamera] = useState(false);
 
   const [coords, setCoords] = useState<LatLng>(regionConfig.center);
+  const [mapFlyTarget, setMapFlyTarget] = useState<MapFlyTarget | null>(null);
   const [name, setName] = useState('');
   const [regionName, setRegionName] = useState<string>(CZECH_REGIONS[0]);
   const [districtName, setDistrictName] = useState('');
@@ -210,6 +243,14 @@ export function CuratorWorkspace({
   const [selectedTags, setSelectedTags] = useState<string[]>(['silnice']);
   const [elevationInfo, setElevationInfo] = useState<ElevationAnalysis | null>(null);
   const [settlementInfo, setSettlementInfo] = useState<SettlementAnalysis | null>(null);
+
+  // Vyhledávání míst na 2D mapě (např. „Medvědín“)
+  const [mapSearchQuery, setMapSearchQuery] = useState('');
+  const [mapSearchResults, setMapSearchResults] = useState<PlaceSearchResult[]>([]);
+  const [isSearchingMap, setIsSearchingMap] = useState(false);
+  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const suppressNextSearchRef = useRef(false);
 
   const [urlInput, setUrlInput] = useState('');
   const [newTagLabel, setNewTagLabel] = useState('');
@@ -234,6 +275,61 @@ export function CuratorWorkspace({
       // ignoruj chyby storage
     }
   }, [prefs]);
+
+  // Zavře dropdown vyhledávání při kliknutí mimo
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) {
+        setIsSearchDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  // Debounced vyhledávání míst v ČR pro rychlý přesun mapy
+  useEffect(() => {
+    if (suppressNextSearchRef.current) {
+      suppressNextSearchRef.current = false;
+      return;
+    }
+
+    const trimmed = mapSearchQuery.trim();
+    if (trimmed.length < 2) {
+      setMapSearchResults([]);
+      setIsSearchingMap(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingMap(true);
+
+    const timerId = window.setTimeout(async () => {
+      const results = await searchCzechPlaces(trimmed);
+      if (cancelled) return;
+      setMapSearchResults(results);
+      setIsSearchingMap(false);
+      setIsSearchDropdownOpen(true);
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [mapSearchQuery]);
+
+  const handleSelectSearchResult = (place: PlaceSearchResult) => {
+    suppressNextSearchRef.current = true;
+    setMapFlyTarget({
+      lat: place.lat,
+      lng: place.lng,
+      zoom: 14,
+      nonce: Date.now(),
+    });
+    setMapSearchQuery(place.name);
+    setMapSearchResults([]);
+    setIsSearchDropdownOpen(false);
+  };
 
   const availableTagSlugs = useMemo(
     () => new Set(availableTags.map((t) => t.slug)),
@@ -584,11 +680,12 @@ export function CuratorWorkspace({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* LEVÝ SLOUPEC: Živý Street View + telemetrie + interaktivní 2D mapa Mapy.com */}
-      <div className="lg:col-span-7 space-y-4">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
-          <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 flex-wrap">
+    <div className="space-y-5">
+      {/* HORNÍ ŘADA (FULL-WIDTH 50 % / 50 %): Vlevo velké Street View, vpravo velká 2D mapa Mapy.com s vyhledáváním */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        {/* VLEVO: 360° Google Street View */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl flex flex-col select-none">
+          <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/85 flex items-center justify-between gap-2 flex-wrap shrink-0">
             <div className="flex items-center gap-2 text-xs text-slate-300 font-mono flex-wrap">
               <Compass className="w-4 h-4 text-emerald-400" />
               <span>
@@ -603,7 +700,7 @@ export function CuratorWorkspace({
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setViewResetCount((prev) => prev + 1)}
@@ -620,13 +717,13 @@ export function CuratorWorkspace({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-sky-400 hover:text-sky-300 transition-colors"
               >
-                Otevřít v Google Maps
+                Google Maps
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>
 
-          <div className="relative h-[340px] sm:h-[420px] w-full bg-slate-950">
+          <div className="relative flex-1 min-h-[380px] lg:h-[58vh] lg:min-h-[480px] w-full bg-slate-950">
             {isDiscoveringRoad && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-slate-950/85 backdrop-blur-sm text-slate-200 px-4 text-center">
                 <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
@@ -637,92 +734,167 @@ export function CuratorWorkspace({
               key={`${coords.lat},${coords.lng},${heading},${pitch},${pano},${viewResetCount}`}
               title="Náhled Street View pro kurátora"
               src={streetViewUrl}
-              className="w-full h-full border-0"
+              className="w-full h-full border-0 block"
               allowFullScreen
               referrerPolicy="no-referrer-when-downgrade"
             />
           </div>
 
-          {/* Telemetrická lišta: nadmořská výška + vzdálenost k nejbližší obci */}
-          {(elevationInfo?.centerElevationM !== null || settlementInfo?.nearestSettlementName) && (
-            <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950/75 flex items-center justify-between gap-2 flex-wrap text-xs">
-              <div className="flex items-center gap-3 flex-wrap text-slate-400 font-mono">
-                {elevationInfo && elevationInfo.centerElevationM !== null && (
-                  <span>
-                    Výška:{' '}
-                    <strong className="text-slate-200">{elevationInfo.centerElevationM} m</strong>
-                    {elevationInfo.maxNearbyElevationM !== null && (
-                      <>
-                        {' '}
-                        (max {prefs.mountainRadiusKm} km:{' '}
-                        <strong
+          {/* Telemetrická lišta: výška + vzdálenost k nejbližší obci */}
+          <div className="px-4 py-2 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 flex-wrap text-xs shrink-0 min-h-[38px]">
+            {elevationInfo?.centerElevationM !== null || settlementInfo?.nearestSettlementName ? (
+              <>
+                <div className="flex items-center gap-3 flex-wrap text-slate-400 font-mono">
+                  {elevationInfo && elevationInfo.centerElevationM !== null && (
+                    <span>
+                      Výška:{' '}
+                      <strong className="text-slate-200">{elevationInfo.centerElevationM} m</strong>
+                      {elevationInfo.maxNearbyElevationM !== null && (
+                        <>
+                          {' '}
+                          (max {prefs.mountainRadiusKm} km:{' '}
+                          <strong
+                            className={
+                              elevationInfo.isMountainArea ? 'text-emerald-300' : 'text-slate-200'
+                            }
+                          >
+                            {elevationInfo.maxNearbyElevationM} m
+                          </strong>
+                          )
+                        </>
+                      )}
+                    </span>
+                  )}
+
+                  {settlementInfo?.nearestSettlementName && (
+                    <span>
+                      Obec:{' '}
+                      <strong className="text-slate-200">
+                        {settlementInfo.nearestSettlementName}
+                      </strong>{' '}
+                      {settlementInfo.isInsideSettlement ? (
+                        <span className="text-sky-300">(v zástavbě)</span>
+                      ) : settlementInfo.distanceToEdgeKm !== null ? (
+                        <span
                           className={
-                            elevationInfo.isMountainArea ? 'text-emerald-300' : 'text-slate-200'
+                            settlementInfo.isInhabited ? 'text-sky-300' : 'text-slate-400'
                           }
                         >
-                          {elevationInfo.maxNearbyElevationM} m
-                        </strong>
-                        )
-                      </>
-                    )}
-                  </span>
-                )}
+                          (~{settlementInfo.distanceToEdgeKm.toLocaleString('cs-CZ')} km od kraje)
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
+                </div>
 
-                {settlementInfo?.nearestSettlementName && (
-                  <span>
-                    Obec:{' '}
-                    <strong className="text-slate-200">
-                      {settlementInfo.nearestSettlementName}
-                    </strong>{' '}
-                    {settlementInfo.isInsideSettlement ? (
-                      <span className="text-sky-300">(v zástavbě)</span>
-                    ) : settlementInfo.distanceToEdgeKm !== null ? (
-                      <span
-                        className={
-                          settlementInfo.isInhabited ? 'text-sky-300' : 'text-slate-400'
-                        }
-                      >
-                        (~{settlementInfo.distanceToEdgeKm.toLocaleString('cs-CZ')} km od kraje)
-                      </span>
-                    ) : null}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {elevationInfo?.isMountainArea && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
-                    <Mountain className="w-3 h-3" />
-                    Hory
-                  </span>
-                )}
-                {settlementInfo && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      settlementInfo.isInhabited
-                        ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                        : 'bg-slate-800/80 border-slate-700 text-slate-400'
-                    }`}
-                  >
-                    <Home className="w-3 h-3" />
-                    {settlementInfo.isInhabited ? 'Obydlené' : 'Odlehlé'}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {elevationInfo?.isMountainArea && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 text-[10px] font-semibold">
+                      <Mountain className="w-3 h-3" />
+                      Hory
+                    </span>
+                  )}
+                  {settlementInfo && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        settlementInfo.isInhabited
+                          ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      <Home className="w-3 h-3" />
+                      {settlementInfo.isInhabited ? 'Obydlené' : 'Odlehlé'}
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <span className="text-slate-500">
+                Tip: Pokud se otáčení kamery po vyjetí myší zasekne, uvolníš ho pravým klikem nebo klávesou Esc.
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Interaktivní 2D mapa Mapy.com */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl">
-          <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between text-xs text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-              Kliknutím do mapy přesuneš špendlík na přesnou silnici (metadata se aktualizují sama)
-            </span>
+        {/* VPRAVO: Velká interaktivní 2D mapa Mapy.com s vyhledáváním míst v ČR */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl flex flex-col">
+          {/* Hlavička mapy: vyhledávání míst + tlačítko Generovat silnici */}
+          <div className="relative z-[1100] px-3.5 py-2 border-b border-slate-800 bg-slate-950 flex items-center gap-2 flex-wrap shrink-0">
+            <div ref={searchBoxRef} className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={mapSearchQuery}
+                onFocus={() => {
+                  if (mapSearchResults.length > 0) setIsSearchDropdownOpen(true);
+                }}
+                onChange={(e) => setMapSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && mapSearchResults.length > 0) {
+                    e.preventDefault();
+                    handleSelectSearchResult(mapSearchResults[0]);
+                  }
+                }}
+                placeholder="Hledat místo na mapě (např. Medvědín, Pardubice…)"
+                className="w-full rounded-lg border border-slate-700/80 bg-slate-900 pl-8 pr-8 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+              />
+              {isSearchingMap ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 absolute right-2.5 top-1/2 -translate-y-1/2" />
+              ) : (
+                mapSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMapSearchQuery('');
+                      setMapSearchResults([]);
+                      setIsSearchDropdownOpen(false);
+                    }}
+                    title="Vymazat hledání"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )
+              )}
+
+              {/* Našeptávač výsledků vyhledávání */}
+              {isSearchDropdownOpen && mapSearchResults.length > 0 && (
+                <ul className="absolute left-0 right-0 top-full mt-1 z-[1200] rounded-xl border border-slate-700 bg-slate-950 shadow-2xl overflow-hidden divide-y divide-slate-800 max-h-64 overflow-y-auto">
+                  {mapSearchResults.map((place) => (
+                    <li key={place.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSearchResult(place)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-800/80 transition-colors cursor-pointer flex items-start gap-2"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">{place.name}</p>
+                          <p className="text-[11px] text-slate-400 truncate">{place.subtitle}</p>
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={isDiscoveringRoad}
+              onClick={() => void handlePickRandomRoad()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-md shadow-sky-500/20 transition-colors cursor-pointer shrink-0"
+            >
+              {isDiscoveringRoad ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Dice5 className="w-3.5 h-3.5" />
+              )}
+              Generovat silnici
+            </button>
           </div>
 
-          <div className="relative h-[250px] sm:h-[280px] w-full guess-map-container">
+          <div className="relative flex-1 min-h-[380px] lg:h-[58vh] lg:min-h-[480px] w-full guess-map-container">
             <MapContainer
               center={[coords.lat, coords.lng]}
               zoom={12}
@@ -732,314 +904,290 @@ export function CuratorWorkspace({
             >
               <MapyTileLayer apiKey={mapyApiKey} />
               <MapClickPicker onPick={handleMapClick} />
-              <MapCenterSync coords={coords} />
+              <MapViewportController coords={coords} flyTarget={mapFlyTarget} />
               <Marker position={[coords.lat, coords.lng]} icon={targetMarkerIcon} />
             </MapContainer>
             <MapyLogoBadge />
           </div>
+
+          <div className="px-4 py-2 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 text-xs text-slate-400 shrink-0 min-h-[38px]">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              Vyhledávání přesune pohled mapy – kliknutím do mapy umístíš špendlík na silnici
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* PRAVÝ SLOUPEC: Cílený generátor, prahy, import URL, metadata a tagy */}
-      <div className="lg:col-span-5 rounded-2xl border border-slate-800 bg-slate-900/95 p-5 shadow-xl space-y-4">
-        {/* Horní akční lišta */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h2 className="text-base font-bold text-white">
-            {editingLocation ? 'Úprava lokace' : 'Nová kandidátní lokace'}
-          </h2>
+      {/* SPODNÍ ŘADA (FULL-WIDTH POD MAPAMI): Vlevo nástroje generování/importu, vpravo formulář metadat a uložení */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* SPODNÍ LEVÝ PANEL (4 sloupce): Kritéria generátoru, Prahy a Import GPS/URL */}
+        <div className="lg:col-span-4 space-y-4">
+          {!editingLocation && (
+            <div className="rounded-2xl border border-sky-500/25 bg-slate-900/95 p-4 shadow-xl space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-sky-300 inline-flex items-center gap-1.5">
+                  <Target className="w-3.5 h-3.5" />
+                  Kritéria generátoru
+                </span>
 
-          <div className="flex items-center gap-1.5">
-            {editingLocation && (
-              <button
-                type="button"
-                onClick={onCancelEdit}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                Zrušit
-              </button>
-            )}
+                <div className="flex items-center gap-2">
+                  {hasCustomGeneratorCriteria && (
+                    <button
+                      type="button"
+                      onClick={resetGeneratorCriteria}
+                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Výchozí
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowThresholdsPanel((prev) => !prev)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      showThresholdsPanel
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    Prahy
+                  </button>
+                </div>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setShowThresholdsPanel((prev) => !prev)}
-              title="Nastavení prahů (vzdálenost k obci, okruh a výška hor)"
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                showThresholdsPanel
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                  : 'border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Prahy
-            </button>
-
-            <button
-              type="button"
-              disabled={isDiscoveringRoad}
-              onClick={() => void handlePickRandomRoad()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-slate-950 shadow-md shadow-sky-500/20 transition-colors cursor-pointer"
-            >
-              {isDiscoveringRoad ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Dice5 className="w-4 h-4" />
-              )}
-              Generovat silnici
-            </button>
-          </div>
-        </div>
-
-        {/* Panel: Kritéria cíleného generátoru */}
-        {!editingLocation && (
-          <div className="rounded-xl border border-sky-500/25 bg-slate-950/75 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-300 inline-flex items-center gap-1.5">
-                <Target className="w-3.5 h-3.5" />
-                Kritéria generátoru (ostatní se doplní samo)
-              </span>
-
-              {hasCustomGeneratorCriteria && (
-                <button
-                  type="button"
-                  onClick={resetGeneratorCriteria}
-                  className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-sky-300 cursor-pointer"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Cílový kraj generátoru"
+                  value={prefs.generatorRegionName ?? ''}
+                  onChange={(e) => handleGeneratorRegionChange(e.target.value)}
+                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  Výchozí
-                </button>
+                  <option value="">Kraj: Náhodný (celá ČR)</option>
+                  {CZECH_REGIONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Cílový okres generátoru"
+                  value={prefs.generatorDistrictName ?? ''}
+                  onChange={(e) => handleGeneratorDistrictChange(e.target.value)}
+                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+                >
+                  <option value="">Okres: Náhodný</option>
+                  {generatorDistrictOptions.map((district) => (
+                    <option key={district} value={district}>
+                      okres {district}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  aria-label="Cílové prostředí generátoru"
+                  value={prefs.generatorEnvironment ?? ''}
+                  onChange={(e) =>
+                    setPrefs((prev) => ({
+                      ...prev,
+                      generatorEnvironment: e.target.value
+                        ? (e.target.value as LocationEnvironment)
+                        : null,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+                >
+                  <option value="">Prostředí: Jakékoliv</option>
+                  <option value="city">Jen Města</option>
+                  <option value="village">Jen Vesnice</option>
+                  <option value="mountains">Jen Hory</option>
+                  <option value="countryside">Jen Venkov</option>
+                </select>
+
+                <select
+                  aria-label="Obydlenost generátoru"
+                  value={prefs.generatorInhabitedMode}
+                  onChange={(e) =>
+                    setPrefs((prev) => ({
+                      ...prev,
+                      generatorInhabitedMode: e.target.value as InhabitedGeneratorMode,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
+                >
+                  <option value="inhabited">
+                    Jen obydlené (≤ {prefs.maxSettlementDistanceKm} km)
+                  </option>
+                  <option value="any">Obydlenost: Jakákoliv</option>
+                  <option value="remote">Jen odlehlá místa</option>
+                </select>
+              </div>
+
+              {/* Nastavení prahů (vzdálenost k obci, okruh a výška hor) */}
+              {showThresholdsPanel && (
+                <div className="rounded-xl border border-emerald-500/25 bg-slate-950/90 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-emerald-300">
+                      Prahy automatické detekce
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={prefs.autoFillMetadata}
+                        onChange={(e) =>
+                          setPrefs((prev) => ({ ...prev, autoFillMetadata: e.target.checked }))
+                        }
+                        className="h-3.5 w-3.5 rounded accent-emerald-500 cursor-pointer"
+                      />
+                      Auto-vyplňovat
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Obec max (km)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        step={0.2}
+                        value={prefs.maxSettlementDistanceKm}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(10, Number(e.target.value) || 0));
+                          setPrefs((prev) => ({ ...prev, maxSettlementDistanceKm: val }));
+                        }}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Hory okruh (km)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={25}
+                        step={1}
+                        value={prefs.mountainRadiusKm}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(25, Number(e.target.value) || 0));
+                          setPrefs((prev) => ({ ...prev, mountainRadiusKm: val }));
+                        }}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">Hory výška (m)</label>
+                      <input
+                        type="number"
+                        min={200}
+                        max={1600}
+                        step={50}
+                        value={prefs.mountainMinElevationMeters}
+                        onChange={(e) => {
+                          const val = Math.max(200, Math.min(1600, Number(e.target.value) || 750));
+                          setPrefs((prev) => ({ ...prev, mountainMinElevationMeters: val }));
+                        }}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select
-                aria-label="Cílový kraj generátoru"
-                value={prefs.generatorRegionName ?? ''}
-                onChange={(e) => handleGeneratorRegionChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
-              >
-                <option value="">Kraj: Náhodný (celá ČR)</option>
-                {CZECH_REGIONS.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Cílový okres generátoru"
-                value={prefs.generatorDistrictName ?? ''}
-                onChange={(e) => handleGeneratorDistrictChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
-              >
-                <option value="">Okres: Náhodný</option>
-                {generatorDistrictOptions.map((district) => (
-                  <option key={district} value={district}>
-                    okres {district}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <select
-                aria-label="Cílové prostředí generátoru"
-                value={prefs.generatorEnvironment ?? ''}
-                onChange={(e) =>
-                  setPrefs((prev) => ({
-                    ...prev,
-                    generatorEnvironment: e.target.value
-                      ? (e.target.value as LocationEnvironment)
-                      : null,
-                  }))
-                }
-                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
-              >
-                <option value="">Prostředí: Jakékoliv</option>
-                <option value="city">Jen Města</option>
-                <option value="village">Jen Vesnice</option>
-                <option value="mountains">Jen Hory</option>
-                <option value="countryside">Jen Venkov</option>
-              </select>
-
-              <select
-                aria-label="Obydlenost generátoru"
-                value={prefs.generatorInhabitedMode}
-                onChange={(e) =>
-                  setPrefs((prev) => ({
-                    ...prev,
-                    generatorInhabitedMode: e.target.value as InhabitedGeneratorMode,
-                  }))
-                }
-                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 focus:border-sky-400 focus:outline-none"
-              >
-                <option value="inhabited">
-                  Jen obydlené (≤ {prefs.maxSettlementDistanceKm} km)
-                </option>
-                <option value="any">Obydlenost: Jakákoliv</option>
-                <option value="remote">Jen odlehlá místa</option>
-              </select>
-            </div>
-          </div>
-        )}
-
-        {/* Rozbalitelný panel: Prahy pro obydlenost, hory a auto-vyplňování */}
-        {showThresholdsPanel && (
-          <div className="rounded-xl border border-emerald-500/25 bg-slate-950/90 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Prahy automatické detekce
-              </span>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={prefs.autoFillMetadata}
-                  onChange={(e) =>
-                    setPrefs((prev) => ({ ...prev, autoFillMetadata: e.target.checked }))
-                  }
-                  className="h-3.5 w-3.5 rounded accent-emerald-500 cursor-pointer"
-                />
-                Auto-vyplňovat
-              </label>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">
-                  Obec max (km)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  step={0.2}
-                  value={prefs.maxSettlementDistanceKm}
-                  onChange={(e) => {
-                    const val = Math.max(0, Math.min(10, Number(e.target.value) || 0));
-                    setPrefs((prev) => ({ ...prev, maxSettlementDistanceKm: val }));
-                  }}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">
-                  Hory okruh (km)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={25}
-                  step={1}
-                  value={prefs.mountainRadiusKm}
-                  onChange={(e) => {
-                    const val = Math.max(0, Math.min(25, Number(e.target.value) || 0));
-                    setPrefs((prev) => ({ ...prev, mountainRadiusKm: val }));
-                  }}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-slate-400 mb-1">
-                  Hory výška (m)
-                </label>
-                <input
-                  type="number"
-                  min={200}
-                  max={1600}
-                  step={50}
-                  value={prefs.mountainMinElevationMeters}
-                  onChange={(e) => {
-                    const val = Math.max(200, Math.min(1600, Number(e.target.value) || 750));
-                    setPrefs((prev) => ({ ...prev, mountainMinElevationMeters: val }));
-                  }}
-                  className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Obydlené = do <strong className="text-slate-300">{prefs.maxSettlementDistanceKm} km</strong>{' '}
-              od kraje obce. Hory = bod ≥{' '}
-              <strong className="text-slate-300">{prefs.mountainMinElevationMeters} m</strong> v okruhu{' '}
-              <strong className="text-slate-300">{prefs.mountainRadiusKm} km</strong>.
-            </p>
-          </div>
-        )}
-
-        {/* Rychlý import Google Street View URL nebo GPS */}
-        <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
-            <Link2 className="w-3.5 h-3.5 text-emerald-400" />
-            Vložit GPS („49.504, 14.184“) nebo URL ze Street View
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleParseUrl();
-                }
-              }}
-              placeholder="49.50446, 14.18418 nebo odkaz z Google Maps"
-              className="flex-1 min-w-0 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleParseUrl}
-              disabled={!urlInput.trim()}
-              className="rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
-            >
-              Načíst
-            </button>
-          </div>
-        </div>
-
-        {/* Stav automatického předvyplňování + ruční přepočet */}
-        <div className="flex items-center justify-between gap-2 text-xs">
-          {isGeocoding ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              Analyzuji kraj, obec a okolní výšku…
-            </span>
-          ) : (
-            <span className="text-[11px] text-slate-500">
-              Obec ≤ {prefs.maxSettlementDistanceKm} km • Hory ≥ {prefs.mountainMinElevationMeters} m
-            </span>
           )}
 
-          <button
-            type="button"
-            disabled={isGeocoding}
-            onClick={() => void runMetadataAutofill(coords)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 disabled:opacity-50 cursor-pointer shrink-0"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Přepočítat z GPS
-          </button>
+          {/* Rychlý import Google Street View URL nebo GPS */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-4 shadow-xl space-y-2">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5 text-emerald-400" />
+              Vložit GPS nebo URL ze Street View
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleParseUrl();
+                  }
+                }}
+                placeholder="49.50446, 14.18418 nebo odkaz z Google Maps"
+                className="flex-1 min-w-0 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleParseUrl}
+                disabled={!urlInput.trim()}
+                className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
+              >
+                Načíst
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Pokud ve Street View dojedeš na lepší místo, otevři odkaz v Google Maps a vlož jeho URL
+              sem – přenese se pozice, směr kamery i Pano ID.
+            </p>
+          </div>
         </div>
 
-        {/* Formulář metadat */}
-        <div className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">
-              Název lokace (zobrazí se po vyhodnocení kola) *
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="např. Silnice II/101 – příjezd do Říčan"
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
-            />
+        {/* SPODNÍ PRAVÝ PANEL (8 sloupců): Metadata lokace, tagy, pokročilé a uložení */}
+        <div className="lg:col-span-8 rounded-2xl border border-slate-800 bg-slate-900/95 p-5 shadow-xl space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-800/80 pb-3">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="text-base font-bold text-white">
+                {editingLocation ? 'Úprava existující lokace' : 'Metadata nové lokace'}
+              </h2>
+              {editingLocation && (
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Zrušit úpravu
+                </button>
+              )}
+              {isGeocoding && (
+                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300 font-medium">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Analyzuji kraj, obec a výšku…
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeocoding}
+              onClick={() => void runMetadataAutofill(coords)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-emerald-300 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Přepočítat z GPS
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* 2-sloupcový formulář základních metadat */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-slate-400 mb-1">
+                Název lokace (zobrazí se hráči po vyhodnocení kola) *
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="např. Špindlerův Mlýn – silnice pod Medvědínem"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1">Kraj</label>
               <select
@@ -1065,67 +1213,64 @@ export function CuratorWorkspace({
                 className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
               />
             </div>
-          </div>
 
-          {/* Prostředí */}
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Prostředí</label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {ENVIRONMENT_ITEMS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setEnvironment(item.value)}
-                  className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                    environment === item.value
-                      ? 'border-sky-400 bg-sky-500/15 text-sky-200'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">Prostředí</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {ENVIRONMENT_ITEMS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setEnvironment(item.value)}
+                    className={`rounded-lg border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      environment === item.value
+                        ? 'border-sky-400 bg-sky-500/15 text-sky-200'
+                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          {/* Obtížnost */}
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">
-              Počáteční obtížnost
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {DIFFICULTY_ITEMS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setDifficulty(item.value)}
-                  className={`rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                    difficulty === item.value
-                      ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                Počáteční obtížnost
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {DIFFICULTY_ITEMS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setDifficulty(item.value)}
+                    className={`rounded-lg border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      difficulty === item.value
+                        ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
+                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          {/* Obydlenost + natočení kamery */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-0.5">
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isInhabited}
-                onChange={(e) => setIsInhabited(e.target.checked)}
-                className="h-4 w-4 rounded accent-emerald-500 cursor-pointer"
-              />
-              Obydlené okolí (≤ {prefs.maxSettlementDistanceKm} km)
-            </label>
+            <div className="flex items-center">
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isInhabited}
+                  onChange={(e) => setIsInhabited(e.target.checked)}
+                  className="h-4 w-4 rounded accent-emerald-500 cursor-pointer"
+                />
+                Obydlené okolí (obec do {prefs.maxSettlementDistanceKm} km)
+              </label>
+            </div>
 
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span>Směr kamery</span>
+                <span>Směr kamery (heading)</span>
                 <span className="font-mono text-slate-200">{heading}°</span>
               </div>
               <input
@@ -1140,7 +1285,7 @@ export function CuratorWorkspace({
           </div>
 
           {/* Číselník tagů bez duplicit */}
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+          <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-300 inline-flex items-center gap-1.5">
                 <Tag className="w-3.5 h-3.5 text-emerald-400" />
@@ -1189,7 +1334,7 @@ export function CuratorWorkspace({
                   type="button"
                   onClick={() => void handleCreateTag()}
                   disabled={!previewNewTagSlug || Boolean(duplicateTag) || isCreatingTag}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:cursor-not-allowed"
                 >
                   {isCreatingTag ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1218,7 +1363,7 @@ export function CuratorWorkspace({
             <button
               type="button"
               onClick={() => setShowAdvancedCamera((prev) => !prev)}
-              className="w-full px-3 py-2 flex items-center justify-between text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-medium text-slate-400 hover:text-slate-200 cursor-pointer"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
@@ -1235,21 +1380,16 @@ export function CuratorWorkspace({
             </button>
 
             {showAdvancedCamera && (
-              <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-slate-800/70">
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Na běžných silnicích nech prázdné. Hodí se jen pro centra měst, kde chceš zamknout
-                  konkrétní 360° fotku (vyplní se automaticky při vložení odkazu z Google Street View).
-                </p>
-
+              <div className="px-3.5 pb-3.5 pt-1.5 grid grid-cols-1 md:grid-cols-2 gap-3 border-t border-slate-800/70">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Google Pano ID
+                    Google Pano ID (na běžných silnicích nech prázdné)
                   </label>
                   <input
                     type="text"
                     value={pano}
                     onChange={(e) => setPano(e.target.value)}
-                    placeholder="Ponech prázdné pro výchozí silniční Street View"
+                    placeholder="Vyplní se samo při vložení Street View URL"
                     className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-300 placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
                   />
                 </div>
@@ -1271,48 +1411,47 @@ export function CuratorWorkspace({
               </div>
             )}
           </div>
-        </div>
 
-        {/* Zpětná vazba */}
-        {feedback && (
-          <div
-            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-              feedback.type === 'success'
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : feedback.type === 'warning'
-                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-            }`}
-          >
-            {feedback.text}
+          {/* Zpětná vazba + Tlačítka uložení */}
+          {feedback && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                feedback.type === 'success'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : feedback.type === 'warning'
+                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+              }`}
+            >
+              {feedback.text}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void handleSave('pending')}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-semibold text-sm px-5 py-3 transition-colors cursor-pointer"
+            >
+              <Clock className="w-4 h-4 text-amber-400" />
+              Uložit jako návrh
+            </button>
+
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void handleSave('approved')}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm px-6 py-3 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+            >
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              Schválit a uložit do hry
+            </button>
           </div>
-        )}
-
-        {/* Tlačítka uložení */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => void handleSave('approved')}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm px-4 py-3 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
-          >
-            {isSaving ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
-            )}
-            Schválit a uložit
-          </button>
-
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => void handleSave('pending')}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-semibold text-sm px-4 py-3 transition-colors cursor-pointer"
-          >
-            <Clock className="w-4 h-4 text-amber-400" />
-            Uložit jako návrh
-          </button>
         </div>
       </div>
     </div>

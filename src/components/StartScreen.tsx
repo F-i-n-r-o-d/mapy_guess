@@ -13,6 +13,7 @@ import {
   Play,
   RotateCcw,
   Shield,
+  Tag,
   Trees,
   Trophy,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import type {
   GameFilters,
   LocationDifficulty,
   LocationEnvironment,
+  LocationTag,
   RegionConfig,
   TimeLimitSeconds,
 } from '../types/game';
@@ -36,6 +38,8 @@ interface StartScreenProps {
   onChangeFilters: (next: GameFilters) => void;
   onResetFilters: () => void;
   availableRegions: string[];
+  availableTags: LocationTag[];
+  tagCounts: Record<string, number>;
   totalLocationsCount: number;
   matchingLocationsCount: number;
   dataSource: LocationsDataSource;
@@ -77,6 +81,8 @@ export function StartScreen({
   onChangeFilters,
   onResetFilters,
   availableRegions,
+  availableTags,
+  tagCounts,
   totalLocationsCount,
   matchingLocationsCount,
   dataSource,
@@ -90,7 +96,8 @@ export function StartScreen({
     filters.environments.length > 0 ||
     filters.regionName !== null ||
     filters.difficulty !== null ||
-    filters.onlyInhabited;
+    filters.onlyInhabited ||
+    filters.tags.length > 0;
 
   const toggleEnvironment = (envValue: LocationEnvironment) => {
     const exists = filters.environments.includes(envValue);
@@ -101,6 +108,18 @@ export function StartScreen({
     onChangeFilters({
       ...filters,
       environments: nextEnvironments,
+    });
+  };
+
+  const toggleTag = (slug: string) => {
+    const exists = filters.tags.includes(slug);
+    const nextTags = exists
+      ? filters.tags.filter((item) => item !== slug)
+      : [...filters.tags, slug];
+
+    onChangeFilters({
+      ...filters,
+      tags: nextTags,
     });
   };
 
@@ -340,6 +359,64 @@ export function StartScreen({
                 className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-emerald-500 cursor-pointer"
               />
             </label>
+
+            {/* Filtr podle tagů (logické OR; nevybrané = vše; 0 lokací = disabled) */}
+            {availableTags.length > 0 && (
+              <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1.5">
+                    <Tag className="w-3 h-3 text-emerald-400" />
+                    Tagy
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {filters.tags.length === 0
+                      ? 'Bez výběru = všechny tagy'
+                      : `Vybráno: ${filters.tags.length} (alespoň jeden)`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {availableTags.map((tag) => {
+                    const count = tagCounts[tag.slug] ?? 0;
+                    const isSelected = filters.tags.includes(tag.slug);
+                    const isDisabled = count === 0 && !isSelected;
+
+                    return (
+                      <button
+                        key={tag.slug}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => toggleTag(tag.slug)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
+                          isSelected
+                            ? count === 0
+                              ? 'border-amber-400/70 bg-amber-500/15 text-amber-200 cursor-pointer'
+                              : 'border-emerald-400 bg-emerald-500/20 text-emerald-200 cursor-pointer'
+                            : isDisabled
+                              ? 'border-slate-800/60 bg-slate-950/40 text-slate-600 cursor-not-allowed'
+                              : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600 hover:text-white cursor-pointer'
+                        }`}
+                      >
+                        <span>{tag.label}</span>
+                        <span
+                          className={`font-mono text-[10px] ${
+                            isSelected
+                              ? count === 0
+                                ? 'text-amber-300/90'
+                                : 'text-emerald-300/90'
+                              : isDisabled
+                                ? 'text-slate-700'
+                                : 'text-slate-500'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Živé počítadlo odpovídajících lokací */}
             <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">

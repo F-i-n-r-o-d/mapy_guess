@@ -92,6 +92,8 @@ export interface GameFilters {
   difficulty: LocationDifficulty | null;
   /** `true` = vynechat odlehlá neobydlená místa (`isInhabited === true`). */
   onlyInhabited: boolean;
+  /** Prázdné pole = povoleny všechny tagy; při výběru 1+ platí logické OR. */
+  tags: string[];
 }
 
 export const DEFAULT_GAME_FILTERS: GameFilters = {
@@ -99,6 +101,7 @@ export const DEFAULT_GAME_FILTERS: GameFilters = {
   regionName: null,
   difficulty: null,
   onlyInhabited: false,
+  tags: [],
 };
 
 export interface RoundResult {

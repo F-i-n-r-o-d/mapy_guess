@@ -1,6 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { getFirebaseAuth, googleAuthProvider, isFirebaseConfigured } from '../lib/firebase';
+
+function mapAuthError(err: unknown): string | null {
+  const code = (err as { code?: string })?.code;
+  if (code === 'auth/popup-closed-by-user') return null;
+  if (code === 'auth/popup-blocked') {
+    return 'Prohlížeč zablokoval přihlašovací okno. Povol vyskakovací okna pro tuto stránku a zkus to znovu.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Přihlášení přes Google zatím není zapnuté ve Firebase Console (Authentication → Sign-in method → Google).';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'Tato doména není povolená ve Firebase Console (Authentication → Settings → Authorized domains).';
+  }
+  return err instanceof Error ? err.message : 'Přihlášení se nezdařilo.';
+}
 
 export function useAuth() {
   const isFirebaseReady = isFirebaseConfigured();
@@ -14,6 +36,12 @@ export function useAuth() {
       setIsLoading(false);
       return;
     }
+
+    // Zpracuje případný návrat z fallback přesměrování (signInWithRedirect)
+    getRedirectResult(auth).catch((err) => {
+      const msg = mapAuthError(err);
+      if (msg) setError(msg);
+    });
 
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
@@ -35,16 +63,21 @@ export function useAuth() {
       await signInWithPopup(auth, googleAuthProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user') return;
-      if (code === 'auth/operation-not-allowed') {
-        setError('Přihlášení přes Google zatím není zapnuté ve Firebase Console (Authentication → Sign-in method → Google).');
-        return;
+      // Pokud prohlížeč zablokoval popup (často na mobilu nebo v přísných prohlížečích),
+      // automaticky přepneme na přihlášení přes přesměrování v témže okně.
+      if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') {
+        try {
+          await signInWithRedirect(auth, googleAuthProvider);
+          return;
+        } catch (redirectErr) {
+          const msg = mapAuthError(redirectErr);
+          if (msg) setError(msg);
+          return;
+        }
       }
-      if (code === 'auth/unauthorized-domain') {
-        setError('Tato doména není povolená ve Firebase Console (Authentication → Settings → Authorized domains).');
-        return;
-      }
-      setError(err instanceof Error ? err.message : 'Přihlášení se nezdařilo.');
+
+      const msg = mapAuthError(err);
+      if (msg) setError(msg);
     }
   }, []);
 

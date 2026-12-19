@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Loader2,
   LogIn,
   LogOut,
+  Mail,
   PlusCircle,
   ShieldAlert,
   ShieldCheck,
@@ -26,8 +27,19 @@ interface AdminPageProps {
 type AdminTab = 'curator' | 'locations';
 
 export function AdminPage({ onBackToGame }: AdminPageProps) {
-  const { user, isLoading: isAuthLoading, error: authError, isFirebaseReady, signInWithGoogle, signOut } =
-    useAuth();
+  const {
+    user,
+    isLoading: isAuthLoading,
+    isSubmitting,
+    error: authError,
+    isFirebaseReady,
+    signInWithEmail,
+    signInWithGoogle,
+    signOut,
+  } = useAuth();
+
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
 
   const [activeTab, setActiveTab] = useState<AdminTab>('curator');
   const [locations, setLocations] = useState<GameLocation[]>([]);
@@ -72,6 +84,12 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
     }
   }, [user, loadAdminData]);
 
+  const handleEmailSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!emailInput.trim() || !passwordInput) return;
+    void signInWithEmail(emailInput, passwordInput);
+  };
+
   const handleSavedLocation = (saved: GameLocation) => {
     setLocations((prev) => {
       const exists = prev.some((item) => item.id === saved.id);
@@ -110,7 +128,8 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
             <h1 className="text-lg font-bold text-white">Firebase není připojen</h1>
           </div>
           <p className="text-sm text-slate-400">
-            Kurátorský mód vyžaduje nastavené proměnné <code className="font-mono text-emerald-400">VITE_FIREBASE_*</code>.
+            Kurátorský mód vyžaduje nastavené proměnné{' '}
+            <code className="font-mono text-emerald-400">VITE_FIREBASE_*</code>.
           </p>
           <button
             type="button"
@@ -135,11 +154,11 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
     );
   }
 
-  // 3. Nepřihlášený uživatel -> přihlašovací karta přes Google
+  // 3. Nepřihlášený uživatel -> E-mail + heslo (funguje všude bez popupů) i Google
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/95 p-7 shadow-2xl space-y-6">
+        <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/95 p-7 shadow-2xl space-y-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
@@ -154,30 +173,81 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed">
-            Přihlas se svým administrátorským Google účtem. Zápis do databáze lokací a tagů je
-            chráněn pravidly přímo na serveru Firebase.
+            Přihlas se svým administrátorským účtem. Zápis do databáze lokací a tagů je chráněn
+            pravidly přímo na serveru Firebase.
           </p>
 
           {authError && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300 leading-relaxed">
               {authError}
             </div>
           )}
 
+          {/* Přihlášení e-mailem a heslem (0 popupů, 0 third-party cookies) */}
+          <form onSubmit={handleEmailSubmit} className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">E-mail</label>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="admin@email.cz"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Heslo</label>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-600 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+            >
+              {isSubmitting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Mail className="w-4 h-4" />
+              )}
+              Přihlásit se e-mailem
+            </button>
+          </form>
+
+          <div className="relative flex items-center py-0.5">
+            <div className="flex-grow border-t border-slate-800" />
+            <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-slate-500">
+              nebo
+            </span>
+            <div className="flex-grow border-t border-slate-800" />
+          </div>
+
           <div className="space-y-2.5">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={signInWithGoogle}
-              className="w-full py-3 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-800 disabled:opacity-50 text-slate-200 font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              Přihlásit se přes Google
+              Přihlásit se přes Google (popup)
             </button>
 
             <button
               type="button"
               onClick={onBackToGame}
-              className="w-full py-2.5 px-4 rounded-xl border border-slate-800 bg-slate-950 hover:bg-slate-800 text-slate-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl border border-slate-800 bg-slate-950 hover:bg-slate-800 text-slate-400 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Zpět do hry
@@ -235,14 +305,18 @@ export function AdminPage({ onBackToGame }: AdminPageProps) {
               <h2 className="text-lg font-bold text-white">Nemáš administrátorská oprávnění</h2>
             </div>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Účet <code className="font-mono text-rose-300">{user.email}</code> není povolen jako
-              administrátor v bezpečnostních pravidlech Firestore (<code className="font-mono">firestore.rules</code>).
+              Přihlášený účet <code className="font-mono text-rose-300">{user.email}</code> (UID:{' '}
+              <code className="font-mono text-amber-300">{user.uid}</code>) není povolen v
+              bezpečnostních pravidlech Firestore (<code className="font-mono">firestore.rules</code>).
             </p>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Pokud jsi správce projektu, zkontroluj ve Firebase Console (Firestore → Rules), že v
-              funkci <code className="font-mono text-slate-200">isAdmin()</code> máš přesně tento
-              e-mail a pravidla jsou publikovaná.
+              Ve Firebase Console (Firestore → Rules) vlož do funkce{' '}
+              <code className="font-mono text-slate-200">isAdmin()</code> toto pravidlo a klikni na
+              Publish:
             </p>
+            <pre className="rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto">
+              {`request.auth != null && request.auth.uid == '${user.uid}'`}
+            </pre>
             <button
               type="button"
               onClick={loadAdminData}

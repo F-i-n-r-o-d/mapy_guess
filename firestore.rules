@@ -1,14 +1,17 @@
 rules_version = '2';
 
 // Bezpečnostní pravidla Cloud Firestore pro MapyGuess (Fáze 2B – Kurátorský mód).
-// DŮLEŽITÉ: Před publikací ve Firebase Console nahraď e-mail níže SVÝM Google e-mailem,
-// kterým se budeš přihlašovat do /admin!
+// DŮLEŽITÉ: Před publikací ve Firebase Console nahraď hodnotu níže SVÝM admin UID
+// (zobrazí se přímo v /admin po přihlášení nebo ve Firebase Console -> Authentication -> Users)
+// nebo svým ověřeným Google e-mailem!
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
-      return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == 'NAHRAD_SVYM_GOOGLE_EMAILEM@gmail.com';
+      return request.auth != null && (
+        request.auth.uid == 'NAHRAD_SVYM_ADMIN_UID'
+        || (request.auth.token.email_verified == true
+            && request.auth.token.email == 'NAHRAD_SVYM_GOOGLE_EMAILEM@gmail.com')
+      );
     }
 
     // Herní lokace:

@@ -1,8 +1,8 @@
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import rawFallbackLocations from '../data/locations.json';
 import { getFirestoreDb } from '../lib/firebase';
-import type { GameFilters, GameLocation, RegionCode } from '../types/game';
-import { normalizeTagSlug } from '../utils/tags';
+import type { GameFilters, GameLocation, LocationTag, RegionCode } from '../types/game';
+import { DEFAULT_LOCATION_TAGS, normalizeTagSlug } from '../utils/tags';
 
 export type LocationsDataSource = 'firebase' | 'local-fallback';
 
@@ -16,10 +16,12 @@ const FALLBACK_LOCATIONS: GameLocation[] = rawFallbackLocations as GameLocation[
 
 /** Keš v paměti po dobu relace – šetří Firestore čtení při opakovaném hraní a přepínání filtrů. */
 const sessionCache = new Map<RegionCode, LocationsLoadResult>();
+let tagsSessionCache: LocationTag[] | null = null;
 
 /** Smaže keš v paměti (volá se po úpravě lokací v kurátorském módu). */
 export function invalidateLocationsCache(): void {
   sessionCache.clear();
+  tagsSessionCache = null;
 }
 
 function getLocalFallback(regionCode: RegionCode, notice?: string): LocationsLoadResult {
@@ -156,9 +158,46 @@ export async function fetchApprovedLocations(
 }
 
 /**
- * Čistá funkce pro filtrování lokací podle nastavení zvoleného hráčem před startem hry.
+ * Načte veřejný číselník tagů z Firestore kolekce `tags` (kešováno v relaci, záloha na DEFAULT_LOCATION_TAGS).
  */
-export function filterLocations(
+export async function fetchPublicTags(): Promise<LocationTag[]> {
+  if (tagsSessionCache) return tagsSessionCache;
+
+  const db = getFirestoreDb();
+  if (!db) {
+    tagsSessionCache = DEFAULT_LOCATION_TAGS;
+    return DEFAULT_LOCATION_TAGS;
+  }
+
+  try {
+    const snapshot = await getDocs(collection(db, 'tags'));
+    if (snapshot.empty) {
+      tagsSessionCache = DEFAULT_LOCATION_TAGS;
+      return DEFAULT_LOCATION_TAGS;
+    }
+
+    const loaded: LocationTag[] = [];
+    snapshot.forEach((docSnap) => {
+      const data = docSnap.data();
+      const slug = normalizeTagSlug(typeof data.slug === 'string' ? data.slug : docSnap.id);
+      const label = typeof data.label === 'string' && data.label.trim() ? data.label.trim() : slug;
+      if (slug) {
+        loaded.push({ slug, label });
+      }
+    });
+
+    const sorted = loaded.sort((a, b) => a.label.localeCompare(b.label, 'cs'));
+    tagsSessionCache = sorted;
+    return sorted;
+  } catch {
+    return DEFAULT_LOCATION_TAGS;
+  }
+}
+
+/**
+ * Filtruje lokace podle všech kritérií KROMĚ tagů (slouží k výpočtu dostupných počtů u jednotlivých tagů).
+ */
+export function filterLocationsWithoutTags(
   locations: GameLocation[],
   filters: GameFilters,
 ): GameLocation[] {
@@ -177,4 +216,20 @@ export function filterLocations(
     }
     return true;
   });
+}
+
+/**
+ * Čistá funkce pro filtrování lokací podle nastavení zvoleného hráčem před startem hry.
+ * Mezi vybranými tagy platí logické OR; prázdné pole tagů znamená „povolit vše“.
+ */
+export function filterLocations(
+  locations: GameLocation[],
+  filters: GameFilters,
+): GameLocation[] {
+  const baseMatches = filterLocationsWithoutTags(locations, filters);
+  if (filters.tags.length === 0) {
+    return baseMatches;
+  }
+
+  return baseMatches.filter((loc) => loc.tags.some((tag) => filters.tags.includes(tag)));
 }

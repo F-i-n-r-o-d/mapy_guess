@@ -5,7 +5,7 @@ import {
   getRegionConfig,
   ROUNDS_PER_GAME,
 } from '../config/regions';
-import { filterLocations } from '../services/locationsRepository';
+import { filterLocations, filterLocationsWithoutTags } from '../services/locationsRepository';
 import {
   DEFAULT_GAME_FILTERS,
   type GameFilters,
@@ -51,10 +51,26 @@ export function useGame(
   const [currentGuess, setCurrentGuess] = useState<LatLng | null>(null);
   const [results, setResults] = useState<RoundResult[]>([]);
 
+  const baseFilteredLocations = useMemo(
+    () => filterLocationsWithoutTags(availableLocations, filters),
+    [availableLocations, filters],
+  );
+
   const filteredLocations = useMemo(
     () => filterLocations(availableLocations, filters),
     [availableLocations, filters],
   );
+
+  // Počet odpovídajících lokací pro každý tag při aktuálních ostatních filtrech (pro fasetové disable)
+  const tagCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const loc of baseFilteredLocations) {
+      for (const slug of loc.tags) {
+        counts[slug] = (counts[slug] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [baseFilteredLocations]);
 
   const availableRegions = useMemo(() => {
     const unique = new Set(availableLocations.map((loc) => loc.regionName));
@@ -185,6 +201,7 @@ export function useGame(
     setFilters,
     resetFilters,
     filteredLocations,
+    tagCounts,
     availableRegions,
     timeLimitSeconds,
     timeLeftSeconds,

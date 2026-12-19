@@ -1,15 +1,19 @@
 import { TileLayer } from 'react-leaflet';
 
+export type MapyMapset = 'outdoor' | 'basic' | 'winter' | 'aerial';
+
 interface MapyTileLayerProps {
   apiKey: string;
+  /** Výchozí vrstva: turistická mapa (`outdoor` – vrstevnice, stínování, turistické trasy). */
+  mapset?: MapyMapset;
 }
 
 /**
- * Znovupoužitelná vrstva rastrových dlaždic z Mapy.com REST API (vrstva `basic`)
+ * Znovupoužitelná vrstva rastrových dlaždic z Mapy.com REST API
  * včetně povinné atribuce dle licenčních podmínek Mapy.com.
  */
-export function MapyTileLayer({ apiKey }: MapyTileLayerProps) {
-  const tileUrl = `https://api.mapy.com/v1/maptiles/basic/256/{z}/{x}/{y}?apikey=${encodeURIComponent(apiKey)}`;
+export function MapyTileLayer({ apiKey, mapset = 'outdoor' }: MapyTileLayerProps) {
+  const tileUrl = `https://api.mapy.com/v1/maptiles/${mapset}/256/{z}/{x}/{y}?apikey=${encodeURIComponent(apiKey)}`;
 
   return (
     <TileLayer

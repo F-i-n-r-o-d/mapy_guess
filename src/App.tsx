@@ -14,6 +14,7 @@ import { useLocations } from './hooks/useLocations';
 function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
   const {
     locations: availableLocations,
+    tags: availableTags,
     source: dataSource,
     notice: dataNotice,
     isLoading: isLoadingLocations,
@@ -26,6 +27,7 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
     setFilters,
     resetFilters,
     filteredLocations,
+    tagCounts,
     availableRegions,
     timeLimitSeconds,
     timeLeftSeconds,
@@ -56,6 +58,8 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
         onChangeFilters={setFilters}
         onResetFilters={resetFilters}
         availableRegions={availableRegions}
+        availableTags={availableTags}
+        tagCounts={tagCounts}
         totalLocationsCount={availableLocations.length}
         matchingLocationsCount={filteredLocations.length}
         dataSource={dataSource}

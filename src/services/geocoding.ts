@@ -54,6 +54,14 @@ export interface ReverseGeocodeSuggestion {
   settlement: SettlementAnalysis;
 }
 
+export interface PlaceSearchResult {
+  id: string;
+  name: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+}
+
 interface NominatimAddress {
   road?: string;
   house_number?: string;
@@ -79,7 +87,11 @@ interface NominatimResponse {
 interface PhotonFeature {
   geometry?: { coordinates?: [number, number] };
   properties?: {
+    osm_id?: number;
     name?: string;
+    city?: string;
+    county?: string;
+    state?: string;
     osm_key?: string;
     osm_value?: string;
     countrycode?: string;
@@ -477,4 +489,124 @@ export async function reverseGeocodeCzech(
     elevation,
     settlement,
   };
+}
+
+const OSM_VALUE_LABELS: Record<string, string> = {
+  peak: 'vrchol',
+  city: 'město',
+  town: 'město',
+  village: 'obec',
+  hamlet: 'osada',
+  suburb: 'část obce',
+  station: 'stanice',
+  bus_stop: 'zastávka',
+  castle: 'hrad / zámek',
+  restaurant: 'restaurace',
+  hotel: 'hotel',
+  alpine_hut: 'horská chata',
+  viewpoint: 'vyhlídka',
+  reservoir: 'přehrada',
+  dam: 'hráz',
+  residential: 'ulice',
+  primary: 'silnice I. třídy',
+  secondary: 'silnice II. třídy',
+  tertiary: 'silnice III. třídy',
+};
+
+/**
+ * Rychlé bezplatné vyhledávání míst v ČR (vrcholy, obce, ulice, památky) pro přesun 2D mapy v administraci.
+ * Primárně používá OSM Photon API (~80 ms, 0 kreditů Mapy.com) s fallbackem na OSM Nominatim.
+ */
+export async function searchCzechPlaces(rawQuery: string): Promise<PlaceSearchResult[]> {
+  const query = rawQuery.trim();
+  if (query.length < 2) return [];
+
+  // 1. Primární: Photon API se zaměřením na střed ČR (bounding box ČR: 12.09,48.55,18.87,51.06)
+  try {
+    const url = new URL('https://photon.komoot.io/api/');
+    url.searchParams.set('q', query);
+    url.searchParams.set('bbox', '12.09,48.55,18.87,51.06');
+    url.searchParams.set('limit', '12');
+
+    const response = await fetch(url.toString(), { signal: AbortSignal.timeout(4500) });
+    if (response.ok) {
+      const data = (await response.json()) as { features?: PhotonFeature[] };
+      const results: PlaceSearchResult[] = [];
+      const seenKeys = new Set<string>();
+
+      for (const [index, feature] of (data.features ?? []).entries()) {
+        const coords = feature.geometry?.coordinates;
+        const props = feature.properties;
+        if (!coords || !props?.name) continue;
+        if (props.countrycode && props.countrycode.toUpperCase() !== 'CZ') continue;
+
+        const lat = Number(coords[1].toFixed(6));
+        const lng = Number(coords[0].toFixed(6));
+        const typeLabel = props.osm_value ? OSM_VALUE_LABELS[props.osm_value] : undefined;
+
+        // Sloučí duplicitní záznamy se stejným názvem a typem na téměř shodných souřadnicích
+        const dedupKey = `${normalizeCzechText(props.name)}|${typeLabel ?? ''}|${lat.toFixed(2)},${lng.toFixed(2)}`;
+        if (seenKeys.has(dedupKey)) continue;
+        seenKeys.add(dedupKey);
+
+        const locationParts = [props.city, props.county, props.state].filter(
+          (part): part is string => Boolean(part && part !== props.name),
+        );
+        const subtitle = [typeLabel, ...locationParts].filter(Boolean).join(' • ');
+
+        results.push({
+          id: `${props.osm_id ?? index}-${lat.toFixed(4)}-${lng.toFixed(4)}`,
+          name: props.name,
+          subtitle: subtitle || 'Česká republika',
+          lat,
+          lng,
+        });
+      }
+
+      if (results.length > 0) {
+        return results.slice(0, 6);
+      }
+    }
+  } catch {
+    // fallback na Nominatim níže
+  }
+
+  // 2. Fallback: Nominatim Search omezený na ČR (`countrycodes=cz`)
+  try {
+    const url = new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('q', query);
+    url.searchParams.set('countrycodes', 'cz');
+    url.searchParams.set('format', 'jsonv2');
+    url.searchParams.set('limit', '6');
+    url.searchParams.set('accept-language', 'cs');
+
+    const response = await fetch(url.toString(), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5500),
+    });
+
+    if (!response.ok) return [];
+    const items = (await response.json()) as Array<{
+      place_id: number;
+      name?: string;
+      display_name: string;
+      lat: string;
+      lon: string;
+    }>;
+
+    return items.map((item) => {
+      const parts = item.display_name.split(',').map((s) => s.trim());
+      const title = item.name?.trim() || parts[0] || query;
+      const subtitle = parts.slice(1, 4).join(', ');
+      return {
+        id: String(item.place_id),
+        name: title,
+        subtitle: subtitle || 'Česká republika',
+        lat: Number(Number(item.lat).toFixed(6)),
+        lng: Number(Number(item.lon).toFixed(6)),
+      };
+    });
+  } catch {
+    return [];
+  }
 }

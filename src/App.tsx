@@ -1,4 +1,6 @@
+import { useCallback, useEffect, useState } from 'react';
 import { env, getMissingEnvVars } from './config/env';
+import { AdminPage } from './components/admin/AdminPage';
 import { EnvSetupNotice } from './components/EnvSetupNotice';
 import { GameHud } from './components/GameHud';
 import { GameSummary } from './components/GameSummary';
@@ -9,7 +11,7 @@ import { StreetViewCanvas } from './components/StreetViewCanvas';
 import { useGame } from './hooks/useGame';
 import { useLocations } from './hooks/useLocations';
 
-function GameScreen() {
+function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
   const {
     locations: availableLocations,
     source: dataSource,
@@ -60,6 +62,7 @@ function GameScreen() {
         dataNotice={dataNotice}
         isLoadingLocations={isLoadingLocations}
         onStartGame={() => startGame()}
+        onOpenAdmin={onOpenAdmin}
       />
     );
   }
@@ -122,12 +125,29 @@ function GameScreen() {
 
 export function App() {
   const missingVars = getMissingEnvVars();
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+
+  useEffect(() => {
+    const handlePopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = useCallback((nextPath: string) => {
+    if (window.location.pathname === nextPath) return;
+    window.history.pushState({}, '', nextPath);
+    setPathname(nextPath);
+  }, []);
 
   if (missingVars.length > 0) {
     return <EnvSetupNotice missingVars={missingVars} />;
   }
 
-  return <GameScreen />;
+  if (pathname.startsWith('/admin')) {
+    return <AdminPage onBackToGame={() => navigate('/')} />;
+  }
+
+  return <GameScreen onOpenAdmin={() => navigate('/admin')} />;
 }
 
 export default App;

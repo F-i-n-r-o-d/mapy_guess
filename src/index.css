@@ -44,3 +44,23 @@
   background: transparent !important;
   border: none !important;
 }
+
+/* Decentní tiknutí odpočtu uprostřed obrazovky – upozorní, ale rychle zprůhlední, aby nerušilo hledání */
+@keyframes countdown-tick {
+  0% {
+    opacity: 0.56;
+    transform: scale(1.12);
+  }
+  28% {
+    opacity: 0.34;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.14;
+    transform: scale(0.95);
+  }
+}
+
+.animate-countdown-tick {
+  animation: countdown-tick 0.95s ease-out forwards;
+}

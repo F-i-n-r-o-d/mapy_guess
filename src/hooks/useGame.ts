@@ -1,29 +1,41 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  DEFAULT_GAME_MODE,
   DEFAULT_REGION_CODE,
+  DEFAULT_ROUNDS_PER_GAME,
   DEFAULT_TIME_LIMIT_SECONDS,
+  getMaxRoundScore,
   getRegionConfig,
-  ROUNDS_PER_GAME,
+  MAX_ROUNDS_PER_GAME,
+  MIN_ROUNDS_PER_GAME,
 } from '../config/regions';
 import { filterLocations, filterLocationsWithoutTags } from '../services/locationsRepository';
 import {
   DEFAULT_GAME_FILTERS,
   type GameFilters,
   type GameLocation,
+  type GameMode,
   type GamePhase,
   type LatLng,
   type RegionCode,
   type RoundResult,
   type TimeLimitSeconds,
 } from '../types/game';
-import { calculateDistanceKm, calculateScore } from '../utils/geo';
+import { calculateDistanceKm, calculateScore, calculateSpeedBonus } from '../utils/geo';
 
 /**
- * Náhodně zamíchá pool lokací (Fisher–Yates) a vybere požadovaný počet kol.
+ * Deduplikuje lokace podle ID a pomocí Fisher–Yates vybere náhodnou sadu `count` unikátních lokací
+ * tak, aby se v rámci jedné hry žádná lokace nemohla opakovat.
  */
-function pickRoundLocations(pool: GameLocation[], count: number): GameLocation[] {
-  const shuffled = [...pool];
+function pickUniqueRoundLocations(pool: GameLocation[], count: number): GameLocation[] {
+  const uniqueById = new Map<string, GameLocation>();
+  for (const loc of pool) {
+    if (!uniqueById.has(loc.id)) {
+      uniqueById.set(loc.id, loc);
+    }
+  }
 
+  const shuffled = Array.from(uniqueById.values());
   for (let i = shuffled.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -38,7 +50,9 @@ export function useGame(
 ) {
   const region = useMemo(() => getRegionConfig(regionCode), [regionCode]);
 
+  const [gameMode, setGameMode] = useState<GameMode>(DEFAULT_GAME_MODE);
   const [filters, setFilters] = useState<GameFilters>(DEFAULT_GAME_FILTERS);
+  const [roundsCount, setRoundsCount] = useState<number>(DEFAULT_ROUNDS_PER_GAME);
   const [locations, setLocations] = useState<GameLocation[]>([]);
   const [roundIndex, setRoundIndex] = useState(0);
   const [phase, setPhase] = useState<GamePhase>('start');
@@ -51,6 +65,9 @@ export function useGame(
   const [currentGuess, setCurrentGuess] = useState<LatLng | null>(null);
   const [results, setResults] = useState<RoundResult[]>([]);
 
+  // Přesný timestamp startu aktuálního kola pro plynulý výpočet bonusu v módu Rychlík
+  const roundStartedAtRef = useRef<number>(Date.now());
+
   const baseFilteredLocations = useMemo(
     () => filterLocationsWithoutTags(availableLocations, filters),
     [availableLocations, filters],
@@ -59,6 +76,25 @@ export function useGame(
   const filteredLocations = useMemo(
     () => filterLocations(availableLocations, filters),
     [availableLocations, filters],
+  );
+
+  // Pokud má celá databáze méně lokací než aktuálně zvolený počet kol, bezpečně hodnotu snížíme
+  const maxSelectableRounds = Math.min(MAX_ROUNDS_PER_GAME, filteredLocations.length);
+
+  useEffect(() => {
+    if (filteredLocations.length > 0 && roundsCount > maxSelectableRounds) {
+      setRoundsCount(Math.max(MIN_ROUNDS_PER_GAME, maxSelectableRounds));
+    }
+  }, [filteredLocations.length, maxSelectableRounds, roundsCount]);
+
+  const updateRoundsCount = useCallback(
+    (nextValue: number) => {
+      if (Number.isNaN(nextValue)) return;
+      const upperBound = Math.max(MIN_ROUNDS_PER_GAME, maxSelectableRounds);
+      const clamped = Math.max(MIN_ROUNDS_PER_GAME, Math.min(upperBound, Math.round(nextValue)));
+      setRoundsCount(clamped);
+    },
+    [maxSelectableRounds],
   );
 
   // Počet odpovídajících lokací pro každý tag při aktuálních ostatních filtrech (pro fasetové disable)
@@ -80,25 +116,34 @@ export function useGame(
   const currentLocation = locations[roundIndex];
   const totalRounds = locations.length;
   const currentRoundNumber = roundIndex + 1;
+  const maxRoundScore = getMaxRoundScore(region, gameMode);
 
   const totalScore = useMemo(
     () => results.reduce((sum, item) => sum + item.score, 0),
     [results],
   );
 
-  const maxPossibleScore = totalRounds * region.maxScore;
+  const maxPossibleScore = totalRounds * maxRoundScore;
   const lastResult = results.length > 0 ? results[results.length - 1] : null;
 
   const finalizeRound = useCallback(
     (timedOut: boolean) => {
       if (phase !== 'playing' || !currentLocation) return;
 
+      const rawElapsedSeconds = Math.max(0, (Date.now() - roundStartedAtRef.current) / 1000);
+      const elapsedSeconds =
+        timedOut && timeLimitSeconds !== null
+          ? timeLimitSeconds
+          : Number(rawElapsedSeconds.toFixed(1));
+
       let distanceKm: number | null = null;
-      let score = 0;
+      let distanceScore = 0;
+      let timeBonus = 0;
 
       if (currentGuess) {
         distanceKm = calculateDistanceKm(currentGuess, currentLocation);
-        score = calculateScore(distanceKm, region);
+        distanceScore = calculateScore(distanceKm, region);
+        timeBonus = calculateSpeedBonus(gameMode, rawElapsedSeconds, timeLimitSeconds, timedOut);
       }
 
       const roundResult: RoundResult = {
@@ -106,14 +151,17 @@ export function useGame(
         location: currentLocation,
         guess: currentGuess,
         distanceKm,
-        score,
+        distanceScore,
+        timeBonus,
+        score: distanceScore + timeBonus,
+        elapsedSeconds,
         timedOut,
       };
 
       setResults((prev) => [...prev, roundResult]);
       setPhase('result');
     },
-    [phase, currentLocation, currentGuess, region, roundIndex],
+    [phase, currentLocation, currentGuess, region, roundIndex, gameMode, timeLimitSeconds],
   );
 
   // Odpočet času během aktivního kola
@@ -139,21 +187,23 @@ export function useGame(
 
   const startGame = useCallback(
     (overrideTimeLimit?: TimeLimitSeconds) => {
-      if (filteredLocations.length === 0) return;
+      if (filteredLocations.length < roundsCount || filteredLocations.length === 0) return;
 
       const activeLimit = overrideTimeLimit !== undefined ? overrideTimeLimit : timeLimitSeconds;
       if (overrideTimeLimit !== undefined) {
         setTimeLimitSeconds(overrideTimeLimit);
       }
 
-      setLocations(pickRoundLocations(filteredLocations, ROUNDS_PER_GAME));
+      const targetRounds = Math.min(roundsCount, filteredLocations.length, MAX_ROUNDS_PER_GAME);
+      setLocations(pickUniqueRoundLocations(filteredLocations, targetRounds));
       setRoundIndex(0);
       setCurrentGuess(null);
       setResults([]);
       setTimeLeftSeconds(activeLimit);
+      roundStartedAtRef.current = Date.now();
       setPhase('playing');
     },
-    [filteredLocations, timeLimitSeconds],
+    [filteredLocations, roundsCount, timeLimitSeconds],
   );
 
   const resetFilters = useCallback(() => {
@@ -180,6 +230,7 @@ export function useGame(
       setRoundIndex((prev) => prev + 1);
       setCurrentGuess(null);
       setTimeLeftSeconds(timeLimitSeconds);
+      roundStartedAtRef.current = Date.now();
       setPhase('playing');
     } else {
       setPhase('summary');
@@ -196,6 +247,12 @@ export function useGame(
 
   return {
     region,
+    gameMode,
+    setGameMode,
+    maxRoundScore,
+    roundsCount,
+    maxSelectableRounds,
+    updateRoundsCount,
     phase,
     filters,
     setFilters,

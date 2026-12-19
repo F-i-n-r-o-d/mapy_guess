@@ -1,4 +1,8 @@
-import type { LatLng, RegionConfig } from '../types/game';
+import {
+  SPEED_BONUS_MAX_SCORE,
+  UNLIMITED_SPEED_REFERENCE_SECONDS,
+} from '../config/regions';
+import type { GameMode, LatLng, RegionConfig, TimeLimitSeconds } from '../types/game';
 
 const EARTH_RADIUS_KM = 6371.0088;
 
@@ -37,6 +41,29 @@ export function calculateScore(distanceKm: number, region: RegionConfig): number
 
   const rawScore = region.maxScore * Math.exp(-distanceKm / region.scoreDecayKm);
   return Math.max(0, Math.min(region.maxScore, Math.round(rawScore)));
+}
+
+/**
+ * Výpočet časového bonusu (0–5 000 b.) pro mód Rychlík.
+ * - Připisuje se pouze při ručním potvrzení tipu (`timedOut === false`).
+ * - Klesá plynule podle zvoleného časového limitu (u hry bez limitu od 2 minut = 0 b.).
+ */
+export function calculateSpeedBonus(
+  mode: GameMode,
+  elapsedSeconds: number,
+  timeLimitSeconds: TimeLimitSeconds,
+  timedOut: boolean,
+): number {
+  if (mode !== 'speed' || timedOut) {
+    return 0;
+  }
+
+  const referenceSeconds = timeLimitSeconds ?? UNLIMITED_SPEED_REFERENCE_SECONDS;
+  if (referenceSeconds <= 0) return 0;
+
+  const clampedElapsed = Math.max(0, elapsedSeconds);
+  const remainingRatio = Math.max(0, Math.min(1, 1 - clampedElapsed / referenceSeconds));
+  return Math.round(SPEED_BONUS_MAX_SCORE * remainingRatio);
 }
 
 /**

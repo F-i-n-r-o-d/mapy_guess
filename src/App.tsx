@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { env, getMissingEnvVars } from './config/env';
 import { AdminPage } from './components/admin/AdminPage';
+import { CountdownOverlay } from './components/CountdownOverlay';
 import { EnvSetupNotice } from './components/EnvSetupNotice';
 import { GameHud } from './components/GameHud';
 import { GameSummary } from './components/GameSummary';
@@ -22,6 +23,12 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
 
   const {
     region,
+    gameMode,
+    setGameMode,
+    maxRoundScore,
+    roundsCount,
+    maxSelectableRounds,
+    updateRoundsCount,
     phase,
     filters,
     setFilters,
@@ -52,11 +59,18 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
     return (
       <StartScreen
         region={region}
+        gameMode={gameMode}
+        onSelectGameMode={setGameMode}
+        maxRoundScore={maxRoundScore}
+        roundsCount={roundsCount}
+        maxSelectableRounds={maxSelectableRounds}
+        onChangeRoundsCount={updateRoundsCount}
         selectedTimeLimit={timeLimitSeconds}
         onSelectTimeLimit={setTimeLimitSeconds}
         filters={filters}
         onChangeFilters={setFilters}
         onResetFilters={resetFilters}
+        allLocations={availableLocations}
         availableRegions={availableRegions}
         availableTags={availableTags}
         tagCounts={tagCounts}
@@ -76,6 +90,7 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
       <GameSummary
         apiKey={env.mapyApiKey}
         region={region}
+        gameMode={gameMode}
         results={results}
         totalScore={totalScore}
         maxPossibleScore={maxPossibleScore}
@@ -95,11 +110,20 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
       {/* Neprůhledný HUD v levém horním rohu (překrývá adresu od Googlu) */}
       <GameHud
         region={region}
+        gameMode={gameMode}
         currentRound={currentRoundNumber}
         totalRounds={totalRounds}
         totalScore={totalScore}
         timeLeftSeconds={timeLeftSeconds}
       />
+
+      {/* Velký poloprůhledný odpočet uprostřed displeje (10 s bez bodu / 5 s s bodem) */}
+      {phase === 'playing' && (
+        <CountdownOverlay
+          timeLeftSeconds={timeLeftSeconds}
+          hasGuess={currentGuess !== null}
+        />
+      )}
 
       {/* Plovoucí 2D mapa (Mapy.com) v pravém dolním rohu během hádání */}
       {phase === 'playing' && currentLocation && (
@@ -118,6 +142,8 @@ function GameScreen({ onOpenAdmin }: { onOpenAdmin: () => void }) {
         <RoundResultModal
           apiKey={env.mapyApiKey}
           region={region}
+          gameMode={gameMode}
+          maxRoundScore={maxRoundScore}
           result={lastResult}
           totalRounds={totalRounds}
           onNextRound={nextRound}

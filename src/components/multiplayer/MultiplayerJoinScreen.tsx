@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, Info, Loader2, LogIn, Users } from 'lucide-react';
+import { ArrowLeft, Dices, Info, Loader2, LogIn, Users } from 'lucide-react';
 import { joinMultiplayerRoom } from '../../services/multiplayerRepository';
+import { generateRandomCzechNickname } from '../../utils/nicknames';
 import {
   MAX_NICKNAME_LENGTH,
   MIN_NICKNAME_LENGTH,
@@ -12,6 +13,7 @@ interface MultiplayerJoinScreenProps {
   initialCode?: string;
   lockCode?: boolean;
   isGameAlreadyRunning?: boolean;
+  takenNicknames?: string[];
   onBack: () => void;
   onJoined: (code: string) => void;
 }
@@ -20,11 +22,12 @@ export function MultiplayerJoinScreen({
   initialCode = '',
   lockCode = false,
   isGameAlreadyRunning = false,
+  takenNicknames = [],
   onBack,
   onJoined,
 }: MultiplayerJoinScreenProps) {
   const [code, setCode] = useState(() => normalizeRoomCode(initialCode));
-  const [nickname, setNickname] = useState('');
+  const [nickname, setNickname] = useState(() => generateRandomCzechNickname(takenNicknames));
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,8 +74,8 @@ export function MultiplayerJoinScreen({
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-200 flex items-start gap-2 leading-relaxed">
             <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
             <span>
-              Hra v místnosti <strong>{code}</strong> už probíhá – připojíš se rovnou do aktuálního
-              kola (předchozí kola budou za 0 b.).
+              Hra v{'\u00A0'}místnosti <strong>{code}</strong> už probíhá – připojíš se rovnou do
+              aktuálního kola (předchozí kola budou za 0{'\u00A0'}b.).
             </span>
           </div>
         )}
@@ -96,21 +99,44 @@ export function MultiplayerJoinScreen({
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              Tvá přezdívka (min. {MIN_NICKNAME_LENGTH} znaky)
-            </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Tvá přezdívka (min. {MIN_NICKNAME_LENGTH} znaky)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setNickname(generateRandomCzechNickname([...takenNicknames, nickname]))
+                }
+                className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                Jiná přezdívka
+              </button>
+            </div>
             <input
               type="text"
-              autoFocus={lockCode}
               required
               minLength={MIN_NICKNAME_LENGTH}
               maxLength={MAX_NICKNAME_LENGTH}
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
+              onMouseUp={(e) => {
+                if (
+                  e.currentTarget.selectionStart === 0 &&
+                  e.currentTarget.selectionEnd === e.currentTarget.value.length
+                ) {
+                  e.preventDefault();
+                }
+              }}
               placeholder="Zadej svou přezdívku…"
               className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-base font-semibold text-white placeholder:text-slate-600 focus:border-sky-400 focus:outline-none"
             />
+            <p className="text-[11px] text-slate-500">
+              Kliknutím se celá přezdívka označí k{'\u00A0'}okamžitému přepsání, nebo ji nech tak.
+            </p>
           </div>
 
           {error && (

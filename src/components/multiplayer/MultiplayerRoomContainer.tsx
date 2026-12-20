@@ -78,7 +78,7 @@ export function MultiplayerRoomContainer({
     return (
       <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
-        <span className="text-sm font-medium">Připojuji se k místnosti {roomCode}…</span>
+        <span className="text-sm font-medium">Připojuji se k{'\u00A0'}místnosti {roomCode}…</span>
       </div>
     );
   }
@@ -91,11 +91,11 @@ export function MultiplayerRoomContainer({
           <div className="flex items-center gap-2.5 text-amber-400">
             <AlertTriangle className="w-6 h-6" />
             <h1 className="text-lg font-bold text-white">
-              {error ? 'Chyba připojení k místnosti' : `Místnost ${roomCode} nebyla nalezena`}
+              {error ? 'Chyba připojení k\u00A0místnosti' : `Místnost ${roomCode} nebyla nalezena`}
             </h1>
           </div>
           <p className="text-sm text-slate-400 leading-relaxed">
-            {error ?? 'Zkontroluj 4znakový kód místnosti a zkus to znovu.'}
+            {error ?? 'Zkontroluj 4znakový kód místnosti a\u00A0zkus to znovu.'}
           </p>
           <button
             type="button"
@@ -118,6 +118,7 @@ export function MultiplayerRoomContainer({
         initialCode={room.code}
         lockCode
         isGameAlreadyRunning={room.phase !== 'lobby'}
+        takenNicknames={players.map((p) => p.nickname)}
         onBack={onLeaveToHome}
         onJoined={() => {
           // Real-time onSnapshot na `players` okamžitě aktualizuje `myPlayer` a přepne obrazovku

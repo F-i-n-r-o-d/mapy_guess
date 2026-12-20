@@ -153,7 +153,7 @@ export function MultiplayerRoundResult({
           <MapyLogoBadge />
 
           <div className="absolute top-3 right-3 z-[400] rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-1.5 text-[11px] text-slate-300 shadow-lg">
-            Najeď myší na hráče v tabulce pro zvýraznění jeho tipu na mapě
+            Najeď myší na hráče v{'\u00A0'}tabulce pro zvýraznění jeho tipu na mapě
           </div>
         </div>
 
@@ -163,7 +163,7 @@ export function MultiplayerRoundResult({
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 <Flag className="w-3.5 h-3.5 text-emerald-400" />
-                Kolo {room.currentRoundIndex + 1} z {room.roundLocations.length}
+                Kolo {room.currentRoundIndex + 1} z{'\u00A0'}{room.roundLocations.length}
                 <span className="text-slate-600">•</span>
                 <span>Místnost {room.code}</span>
               </div>

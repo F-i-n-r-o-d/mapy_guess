@@ -5,6 +5,7 @@ import {
   Building2,
   Clock,
   Compass,
+  Dices,
   Filter,
   HelpCircle,
   Home,
@@ -49,6 +50,7 @@ import {
 } from '../../types/game';
 import type { MultiplayerTimeLimitSeconds } from '../../types/multiplayer';
 import { formatScore } from '../../utils/geo';
+import { generateRandomCzechNickname } from '../../utils/nicknames';
 import { MAX_NICKNAME_LENGTH, MIN_NICKNAME_LENGTH } from '../../utils/roomCode';
 import { TagLogicSummary } from '../TagLogicSummary';
 
@@ -105,7 +107,7 @@ export function MultiplayerHostSetup({
   const [openHintMode, setOpenHintMode] = useState<GameMode | null>(null);
 
   const [hostIsModeratorOnly, setHostIsModeratorOnly] = useState(false);
-  const [nickname, setNickname] = useState('');
+  const [nickname, setNickname] = useState(() => generateRandomCzechNickname());
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -253,10 +255,10 @@ export function MultiplayerHostSetup({
             </button>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-                Multiplayer • Krok {step === 'settings' ? '1 z 2' : '2 z 2'}
+                Multiplayer • Krok {step === 'settings' ? '1\u00A0z\u00A02' : '2\u00A0z\u00A02'}
               </p>
               <h1 className="text-xl font-extrabold text-white">
-                {step === 'settings' ? 'Nastavení nové místnosti' : 'Tvá role a přezdívka'}
+                {step === 'settings' ? 'Nastavení nové místnosti' : 'Tvá role a\u00A0přezdívka'}
               </h1>
             </div>
           </div>
@@ -612,7 +614,7 @@ export function MultiplayerHostSetup({
 
               <p className="pt-2 border-t border-slate-800/80 text-xs text-slate-400">
                 Odpovídá <strong className="font-mono text-sky-300">{matchingLocations.length}</strong>{' '}
-                z <span className="font-mono text-slate-300">{allLocations.length}</span> lokací
+                z{'\u00A0'}<span className="font-mono text-slate-300">{allLocations.length}</span> lokací
               </p>
             </div>
 
@@ -622,7 +624,7 @@ export function MultiplayerHostSetup({
               onClick={() => setStep('identity')}
               className="w-full py-3.5 px-6 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 cursor-pointer"
             >
-              Pokračovat k přezdívce a vytvoření místnosti
+              Pokračovat k{'\u00A0'}přezdívce a{'\u00A0'}vytvoření místnosti
               <ArrowRight className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
@@ -631,7 +633,7 @@ export function MultiplayerHostSetup({
             {/* Volba role hosta: Hráč vs. Nehrající moderátor */}
             <div className="space-y-2.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Chceš v místnosti také hrát?
+                Chceš v{'\u00A0'}místnosti také hrát?
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -646,10 +648,10 @@ export function MultiplayerHostSetup({
                 >
                   <div className="flex items-center gap-2 font-bold text-sm">
                     <User className="w-4 h-4 text-sky-400" />
-                    Hraju s ostatními
+                    Hraju s{'\u00A0'}ostatními
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Hádáš lokace, sbíráš body do tabulky a zároveň spouštíš a posouváš kola.
+                    Hádáš lokace, sbíráš body do tabulky a{'\u00A0'}zároveň spouštíš a{'\u00A0'}posouváš kola.
                   </p>
                 </button>
 
@@ -667,7 +669,7 @@ export function MultiplayerHostSetup({
                     Jen moderuji (učitel / projektor)
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Nehádáš a nejsi v žebříčku – vidíš živě, kdo už potvrdil, řídíš kola a promítáš
+                    Nehádáš a{'\u00A0'}nejsi v{'\u00A0'}žebříčku – vidíš živě, kdo už potvrdil, řídíš kola a{'\u00A0'}promítáš
                     výsledky.
                   </p>
                 </button>
@@ -677,20 +679,39 @@ export function MultiplayerHostSetup({
             {/* Přezdívka (pouze pokud host také hraje) */}
             {!hostIsModeratorOnly && (
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Tvá přezdívka pro tuto hru (min. {MIN_NICKNAME_LENGTH} znaky)
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Tvá přezdívka pro tuto hru (min. {MIN_NICKNAME_LENGTH} znaky)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setNickname(generateRandomCzechNickname([nickname]))}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+                  >
+                    <Dices className="w-3.5 h-3.5" />
+                    Jiná přezdívka
+                  </button>
+                </div>
                 <input
                   type="text"
-                  autoFocus
                   required
                   minLength={MIN_NICKNAME_LENGTH}
                   maxLength={MAX_NICKNAME_LENGTH}
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onMouseUp={(e) => {
+                    // V Chrome zabrání zrušení výběru při kliknutí myší po focusu
+                    if (e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === e.currentTarget.value.length) {
+                      e.preventDefault();
+                    }
+                  }}
                   placeholder="Zadej svou přezdívku…"
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-base font-semibold text-white placeholder:text-slate-600 focus:border-sky-400 focus:outline-none"
                 />
+                <p className="text-[11px] text-slate-500">
+                  Můžeš nechat předvyplněnou, nebo do pole kliknout a{'\u00A0'}rovnou napsat vlastní.
+                </p>
               </div>
             )}
 
@@ -714,7 +735,7 @@ export function MultiplayerHostSetup({
                 </>
               ) : (
                 <>
-                  Založit místnost a získat kód
+                  Založit místnost a{'\u00A0'}získat kód
                   <ArrowRight className="w-4 h-4 stroke-[2.5]" />
                 </>
               )}

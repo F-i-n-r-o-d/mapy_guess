@@ -304,7 +304,7 @@ export function MultiplayerSummary({
                   ) : (
                     <RotateCcw className="w-4 h-4 stroke-[2.5]" />
                   )}
-                  Nová hra v místnosti ({room.settings.roundsCount} kol)
+                  Nová hra v{'\u00A0'}místnosti ({room.settings.roundsCount} kol)
                 </button>
               </div>
             ) : (

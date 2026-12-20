@@ -171,7 +171,7 @@ export function RoundResultModal({
             <div>
               <div className="flex items-center flex-wrap gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 <Flag className="w-3.5 h-3.5 text-emerald-400" />
-                Vyhodnocení kola {result.roundNumber} z {totalRounds}
+                Vyhodnocení kola {result.roundNumber} z{'\u00A0'}{totalRounds}
                 <span className={accent.text}>• {accent.label}</span>
                 {result.timedOut && hasGuess && (
                   <span className="inline-flex items-center gap-1 normal-case tracking-normal px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">

@@ -73,7 +73,7 @@ export function ModeSelectionScreen({
 
         {/* Hlavní volba: Singleplayer vs. Multiplayer */}
         <div className="p-6 sm:p-8 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             {/* Karta Singleplayer */}
             <div className="rounded-2xl border border-slate-800 bg-slate-950/75 p-6 flex flex-col justify-between gap-5 hover:border-emerald-500/40 transition-colors">
               <div className="space-y-3">
@@ -84,7 +84,7 @@ export function ModeSelectionScreen({
                   <h2 className="text-xl font-extrabold text-white">Singleplayer</h2>
                   <p className="text-sm text-slate-400 mt-1 leading-relaxed">
                     Hraj vlastním tempem – vyber si mód Klasik nebo Rychlík, délku hry, časový
-                    limit (včetně hry bez limitu) a libovolné filtry krajů či tagů.
+                    limit (včetně hry bez limitu) a{'\u00A0'}libovolné filtry krajů či tagů.
                   </p>
                 </div>
               </div>
@@ -113,8 +113,8 @@ export function ModeSelectionScreen({
                 <div>
                   <h2 className="text-xl font-extrabold text-white">Multiplayer</h2>
                   <p className="text-sm text-slate-400 mt-1 leading-relaxed">
-                    Založ místnost s 4znakovým kódem a pozvi kamarády nebo celou třídu. Společný
-                    odpočet, sdílená mapa výsledků i režim učitele-moderátora.
+                    Založ místnost a{'\u00A0'}pozvi kamarády nebo celou třídu. Společný odpočet,
+                    sdílená mapa výsledků i{'\u00A0'}režim učitele-moderátora.
                   </p>
                 </div>
               </div>
@@ -125,15 +125,7 @@ export function ModeSelectionScreen({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={onSelectHostMultiplayer}
-                    className="w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 transition-all cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4 stroke-[2.5]" />
-                    Založit místnost (Host)
-                  </button>
-
+                  {/* Připojení kódem nad hlavním tlačítkem, aby obě výrazná CTA tlačítka lícovala v řadě */}
                   <form onSubmit={handleQuickJoinSubmit} className="flex gap-2">
                     <input
                       type="text"
@@ -151,6 +143,15 @@ export function ModeSelectionScreen({
                       Připojit se
                     </button>
                   </form>
+
+                  <button
+                    type="button"
+                    onClick={onSelectHostMultiplayer}
+                    className="w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 transition-all cursor-pointer"
+                  >
+                    <PlusCircle className="w-4 h-4 stroke-[2.5]" />
+                    Založit místnost (Host)
+                  </button>
                 </div>
               )}
             </div>

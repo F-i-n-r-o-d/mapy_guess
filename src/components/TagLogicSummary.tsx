@@ -34,7 +34,7 @@ export function TagLogicSummary({ selectedTags, tagMode }: TagLogicSummaryProps)
     );
   }
 
-  const connector = tagMode === 'and' ? ' a zároveň ' : ' nebo ';
+  const connector = tagMode === 'and' ? ' a\u00A0zároveň ' : ' nebo ';
 
   return (
     <p className="rounded-lg border border-slate-800/80 bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 leading-relaxed">

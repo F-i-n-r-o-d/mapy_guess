@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Building2,
   Clock,
   Compass,
@@ -71,6 +72,7 @@ interface StartScreenProps {
   isLoadingLocations: boolean;
   onStartGame: () => void;
   onOpenAdmin: () => void;
+  onBackToMenu: () => void;
 }
 
 const ENVIRONMENT_OPTIONS: {
@@ -121,6 +123,7 @@ export function StartScreen({
   isLoadingLocations,
   onStartGame,
   onOpenAdmin,
+  onBackToMenu,
 }: StartScreenProps) {
   const [openHintMode, setOpenHintMode] = useState<GameMode | null>(null);
 
@@ -242,6 +245,15 @@ export function StartScreen({
         <div className="px-6 sm:px-8 pt-7 pb-6 border-b border-slate-800/80 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onBackToMenu}
+                aria-label="Zpět na výběr režimu"
+                title="Zpět na výběr Singleplayer / Multiplayer"
+                className="rounded-xl border border-slate-800 bg-slate-950 hover:bg-slate-800 p-2.5 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
               <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shadow-inner">
                 <Compass className="w-6 h-6" />
               </div>
@@ -290,8 +302,8 @@ export function StartScreen({
           </div>
 
           <p className="text-sm text-slate-300 leading-relaxed">
-            Ocitneš se na české silnici v 360° Google Street View. Rozhlédni se, projeď kousek po
-            silnici pro indicie a co nejpřesněji označ svou polohu v mapě Mapy.com.
+            Ocitneš se na české silnici v{'\u00A0'}360° Google Street View. Rozhlédni se, projeď kousek
+            po silnici pro indicie a{'\u00A0'}co nejpřesněji označ svou polohu v{'\u00A0'}mapě Mapy.com.
           </p>
 
           {/* Přehled parametrů hry: Editovatelná délka hry (1–20) + dynamické maximum bodů */}
@@ -418,7 +430,7 @@ export function StartScreen({
 
                       <button
                         type="button"
-                        aria-label={`Nápověda k módu ${option.label}`}
+                        aria-label={`Nápověda k\u00A0módu ${option.label}`}
                         onMouseEnter={() => setOpenHintMode(option.value)}
                         onMouseLeave={() => setOpenHintMode((prev) => (prev === option.value ? null : prev))}
                         onClick={(e) => {
@@ -609,7 +621,7 @@ export function StartScreen({
             >
               <span className="text-xs text-slate-300">
                 Vynechat odlehlá neobydlená místa{' '}
-                <span className="text-slate-500">(ponechat jen obce a blízké okolí)</span>
+                <span className="text-slate-500">(ponechat jen obce a{'\u00A0'}blízké okolí)</span>
               </span>
               <input
                 type="checkbox"
@@ -656,7 +668,7 @@ export function StartScreen({
                       onClick={() => handleTagModeChange('and')}
                       title={
                         !canSwitchToAnd
-                          ? `V režimu AND by zbylo jen ${projectedAndCount} lokací (zvoleno ${roundsCount} kol). Sniž délku hry nebo uprav vybrané tagy.`
+                          ? `V\u00A0režimu AND by zbylo jen ${projectedAndCount} lokací (zvoleno ${roundsCount} kol). Sniž délku hry nebo uprav vybrané tagy.`
                           : 'Lokace musí mít všechny vybrané tagy zároveň'
                       }
                       className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
@@ -693,7 +705,7 @@ export function StartScreen({
                         title={
                           isDisabled
                             ? displayCount === 0
-                              ? 'Žádná lokace s tímto tagem při ostatních filtrech'
+                              ? 'Žádná lokace s\u00A0tímto tagem při ostatních filtrech'
                               : `Zbylo by jen ${projected} lokací (zvoleno ${roundsCount} kol). Sniž délku hry.`
                             : isLockedSelected
                               ? `Odznačením by zbylo méně než ${roundsCount} lokací.`
@@ -742,7 +754,7 @@ export function StartScreen({
                   <span className="text-slate-400">
                     Odpovídá{' '}
                     <strong className="font-mono text-emerald-300">{matchingLocationsCount}</strong>{' '}
-                    z <span className="font-mono text-slate-300">{totalLocationsCount}</span> lokací
+                    z{'\u00A0'}<span className="font-mono text-slate-300">{totalLocationsCount}</span> lokací
                   </span>
                   <span className="text-[11px] text-slate-500">
                     Pro užší filtry sniž délku hry (min. 1 kolo)

@@ -105,14 +105,14 @@ export function GuessMap({
             className={`w-2 h-2 rounded-full ${guess ? 'bg-sky-400' : 'bg-slate-500'}`}
             aria-hidden="true"
           />
-          {guess ? 'Tip umístěn – můžeš ho upravit kliknutím' : 'Klikni do mapy a označ místo'}
+          {guess ? 'Tip umístěn – můžeš ho upravit kliknutím' : 'Klikni do mapy a\u00A0označ místo'}
         </span>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setIsPinnedExpanded((prev) => !prev)}
-            title={isPinnedExpanded ? 'Odepnout a zmenšit mapu' : 'Připnout zvětšenou mapu'}
+            title={isPinnedExpanded ? 'Odepnout a\u00A0zmenšit mapu' : 'Připnout zvětšenou mapu'}
             className={`p-1.5 rounded-lg text-xs transition-colors cursor-pointer ${isPinnedExpanded
                 ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
                 : 'text-slate-400 hover:text-white hover:bg-slate-800'

@@ -45,14 +45,14 @@ export const GAME_MODE_OPTIONS: GameModeOption[] = [
     label: 'Klasik',
     shortHint: 'Max 5 000 b. / kolo',
     tooltip:
-      'Klasické bodování pouze podle vzdušné vzdálenosti od cíle (0 až 5 000 bodů za kolo). Čas slouží jen jako limit kola.',
+      'Klasické bodování pouze podle vzdušné vzdálenosti od cíle (0 až 5\u00A0000 bodů za kolo). Čas slouží jen jako limit kola.',
   },
   {
     value: 'speed',
     label: 'Rychlík',
     shortHint: 'Max 10 000 b. / kolo',
     tooltip:
-      'Až 5 000 b. za vzdálenost + až 5 000 b. bonus za rychlé ruční potvrzení tipu (tlačítkem Hádat nebo Mezerníkem). Po potvrzení už tip nezměníš. Pokud čas vyprší bez potvrzení, dostaneš za rychlost 0 b. U hry bez limitu klesá bonus na 0 b. po 2 minutách.',
+      'Až 5\u00A0000\u00A0b. za vzdálenost + až 5\u00A0000\u00A0b. bonus za rychlé ruční potvrzení tipu (tlačítkem Hádat nebo Mezerníkem). Po potvrzení už tip nezměníš. Pokud čas vyprší bez potvrzení, dostaneš za rychlost 0\u00A0b. U\u00A0hry bez limitu klesá bonus na 0\u00A0b. po 2\u00A0minutách.',
   },
 ];
 

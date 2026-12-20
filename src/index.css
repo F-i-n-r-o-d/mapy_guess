@@ -40,7 +40,8 @@
 
 /* Zajistí, že custom SVG markery nemají výchozí bílý rámeček od Leaflet divIcon */
 .mapy-guess-marker,
-.mapy-target-marker {
+.mapy-target-marker,
+.mapy-player-marker {
   background: transparent !important;
   border: none !important;
 }

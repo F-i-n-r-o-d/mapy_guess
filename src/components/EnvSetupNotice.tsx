@@ -19,10 +19,10 @@ export function EnvSetupNotice({ missingVars }: EnvSetupNoticeProps) {
               MapyGuess CZ – Chybí konfigurace
             </p>
             <h1 className="text-xl sm:text-2xl font-bold text-white mt-1">
-              Doplň API klíče v souboru <code className="text-emerald-400 font-mono">.env.local</code>
+              Doplň API klíče v{'\u00A0'}souboru <code className="text-emerald-400 font-mono">.env.local</code>
             </h1>
             <p className="text-sm text-slate-400 mt-1.5 leading-relaxed">
-              Aplikace vyžaduje API klíče pro Google Street View a mapové podklady Mapy.com. Níže najdeš
+              Aplikace vyžaduje API klíče pro Google Street View a{'\u00A0'}mapové podklady Mapy.com. Níže najdeš
               přesný přehled proměnných, které aktuálně chybí.
             </p>
           </div>
@@ -70,7 +70,7 @@ export function EnvSetupNotice({ missingVars }: EnvSetupNoticeProps) {
             <ol className="text-sm text-slate-300 space-y-1.5 list-decimal list-inside">
               <li>
                 Zkopíruj šablonu <code className="font-mono text-emerald-400">.env.example</code> do
-                nového souboru <code className="font-mono text-emerald-400">.env.local</code> v kořeni
+                nového souboru <code className="font-mono text-emerald-400">.env.local</code> v{'\u00A0'}kořeni
                 projektu.
               </li>
               <li>Doplň své API klíče za rovnítka bez uvozovek.</li>

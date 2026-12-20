@@ -5,9 +5,9 @@
 export const CZECH_NICKNAMES: readonly string[] = [
   'Horský Rys',
   'Bystrý Sokol',
-  'Rychlý Svišť',
+  'Obézní Svišť',
   'Toulavý Kamzík',
-  'Mazaný Ježek',
+  'Mazaná Liška',
   'Šumavský Vlk',
   'Krkonošský Medvěd',
   'Ztracený Kompas',
@@ -16,7 +16,7 @@ export const CZECH_NICKNAMES: readonly string[] = [
   'Divoký Bobr',
   'Ostrý Jestřáb',
   'Lesní Skřítek',
-  'Tajný Kartograf',
+  'Šílený Kartograf',
   'Český Poutník',
   'Zlatý Orel',
   'Bludný Kořen',
@@ -41,6 +41,7 @@ export const CZECH_NICKNAMES: readonly string[] = [
   'Smradlavý Skunk',
   'Jeskynní Přízrak',
   'Turistická Koza',
+  'Pardubický Perníček',
 ];
 
 /**

@@ -1,11 +1,13 @@
 rules_version = '2';
 
-// Bezpečnostní pravidla Cloud Firestore pro MapyGuess (Fáze 2B – Kurátorský mód).
-// DŮLEŽITÉ: Před publikací ve Firebase Console nahraď hodnotu níže SVÝM admin UID
-// (zobrazí se přímo v /admin po přihlášení nebo ve Firebase Console -> Authentication -> Users)
-// nebo svým ověřeným Google e-mailem!
+// Bezpečnostní pravidla Cloud Firestore pro MapyGuess (Fáze 3 – Multiplayer + Kurátor).
+// DŮLEŽITÉ: Ve Firebase Console nahraď placeholdery níže SVÝM admin UID a Google e-mailem!
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isAdmin() {
       return request.auth != null && (
         request.auth.uid == 'NAHRAD_SVYM_ADMIN_UID'
@@ -14,18 +16,54 @@ service cloud.firestore {
       );
     }
 
-    // Herní lokace:
-    // - Veřejnost čte jen schválené (`status == 'approved'`)
-    // - Administrátor může číst vše (včetně pending/rejected) a vytvářet/upravovat/mazat
+    // 1. Herní lokace (kurátorský mód + veřejné schválené lokace)
     match /locations/{locationId} {
       allow read: if resource.data.status == 'approved' || isAdmin();
       allow create, update, delete: if isAdmin();
     }
 
-    // Číselník tagů: veřejně čitelný, spravovat ho smí pouze administrátor
+    // 2. Číselník tagů
     match /tags/{tagSlug} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    // 3. Multiplayer místnosti (`rooms/{roomCode}`)
+    match /rooms/{roomCode} {
+      function isRoomHost() {
+        return isSignedIn() && resource.data.hostUid == request.auth.uid;
+      }
+
+      function isParentRoomHost() {
+        return isSignedIn()
+          && get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid;
+      }
+
+      // Přihlášení hráči (včetně Anonymous Auth) mohou místnost číst a založit jako host
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.hostUid == request.auth.uid;
+      // Řídit průběh hry (start, další kolo, ukončení kola, nová hra) smí pouze host místnosti
+      allow update, delete: if isRoomHost();
+
+      // Hráči v místnosti (`players/{playerUid}`)
+      match /players/{playerUid} {
+        allow read: if isSignedIn();
+        // Každý hráč smí vytvořit/upravit jen svůj vlastní hráčský záznam
+        allow create, update: if isSignedIn() && request.auth.uid == playerUid;
+        // Odebrat hráče smí buď on sám (odchod), nebo host místnosti (kick)
+        allow delete: if isSignedIn() && (request.auth.uid == playerUid || isParentRoomHost());
+      }
+
+      // Tipy hráčů v jednotlivých kolech (`guesses/g{game}_r{round}_{uid}`)
+      match /guesses/{guessId} {
+        allow read: if isSignedIn();
+        // Každý hráč smí zapsat/upravit výhradně svůj vlastní tip
+        allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+        allow update: if isSignedIn()
+          && resource.data.uid == request.auth.uid
+          && request.resource.data.uid == request.auth.uid;
+        allow delete: if isParentRoomHost();
+      }
     }
 
     // Vše ostatní je ve výchozím stavu zamčeno

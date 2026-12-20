@@ -36,3 +36,48 @@ export const targetMarkerIcon = L.divIcon({
   iconAnchor: [18, 33],
   tooltipAnchor: [0, -32],
 });
+
+/**
+ * Kompaktní barevný kruhový pin s iniciálami hráče pro multiplayerovou mapu výsledků (až 20 hráčů).
+ */
+export function createPlayerMarkerIcon(
+  initials: string,
+  color: string,
+  options?: { isSelf?: boolean; isHighlighted?: boolean },
+): L.DivIcon {
+  const isHighlighted = Boolean(options?.isHighlighted);
+  const isSelf = Boolean(options?.isSelf);
+  const size = isHighlighted ? 34 : isSelf ? 30 : 26;
+  const border = isHighlighted ? '3px solid #ffffff' : isSelf ? '2.5px solid #ffffff' : '2px solid rgba(255,255,255,0.9)';
+  const shadow = isHighlighted
+    ? `0 0 0 4px ${color}55, 0 4px 12px rgba(2,6,23,0.75)`
+    : '0 3px 8px rgba(2,6,23,0.6)';
+
+  const safeInitials = initials.replace(/[<>&"']/g, '').slice(0, 2);
+
+  return L.divIcon({
+    className: 'mapy-player-marker',
+    html: `
+      <div style="
+        width: ${size}px;
+        height: ${size}px;
+        border-radius: 9999px;
+        background: ${color};
+        border: ${border};
+        box-shadow: ${shadow};
+        color: #020617;
+        font-family: 'Inter', system-ui, sans-serif;
+        font-size: ${isHighlighted ? 11 : 10}px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        transition: transform 0.15s ease;
+      ">${safeInitials}</div>
+    `,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    tooltipAnchor: [0, -(size / 2 + 2)],
+  });
+}

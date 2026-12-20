@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   Building2,
   Clock,
   Compass,
@@ -71,6 +72,7 @@ interface StartScreenProps {
   isLoadingLocations: boolean;
   onStartGame: () => void;
   onOpenAdmin: () => void;
+  onBackToMenu: () => void;
 }
 
 const ENVIRONMENT_OPTIONS: {
@@ -121,6 +123,7 @@ export function StartScreen({
   isLoadingLocations,
   onStartGame,
   onOpenAdmin,
+  onBackToMenu,
 }: StartScreenProps) {
   const [openHintMode, setOpenHintMode] = useState<GameMode | null>(null);
 
@@ -242,6 +245,15 @@ export function StartScreen({
         <div className="px-6 sm:px-8 pt-7 pb-6 border-b border-slate-800/80 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onBackToMenu}
+                aria-label="Zpět na výběr režimu"
+                title="Zpět na výběr Singleplayer / Multiplayer"
+                className="rounded-xl border border-slate-800 bg-slate-950 hover:bg-slate-800 p-2.5 text-slate-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
               <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shadow-inner">
                 <Compass className="w-6 h-6" />
               </div>

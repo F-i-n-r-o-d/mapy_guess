@@ -1,5 +1,11 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInAnonymously,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { env } from '../config/env';
 
@@ -44,7 +50,7 @@ export function getFirestoreDb(): Firestore | null {
 }
 
 /**
- * Vrátí instanci Firebase Auth (pro přihlášení administrátora do kurátorského módu).
+ * Vrátí instanci Firebase Auth (pro přihlášení administrátora i anonymní hráče v multiplayeru).
  */
 export function getFirebaseAuth(): Auth | null {
   if (cachedAuth) return cachedAuth;
@@ -53,6 +59,35 @@ export function getFirebaseAuth(): Auth | null {
 
   cachedAuth = getAuth(app);
   return cachedAuth;
+}
+
+/**
+ * Zajistí, že uživatel má platné Firebase Auth UID (zachová stávající přihlášení admina,
+ * jinak bez klikání vytvoří anonymní session pro multiplayer).
+ */
+export async function ensureSignedInUser(): Promise<User> {
+  const auth = getFirebaseAuth();
+  if (!auth) {
+    throw new Error('Firebase není v tomto prostředí nakonfigurován.');
+  }
+
+  await auth.authStateReady();
+  if (auth.currentUser) {
+    return auth.currentUser;
+  }
+
+  try {
+    const cred = await signInAnonymously(auth);
+    return cred.user;
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+      throw new Error(
+        'Ve Firebase Console ještě není zapnuté anonymní přihlášení (Authentication → Sign-in method → Anonymous → Enable).',
+      );
+    }
+    throw error;
+  }
 }
 
 export const googleAuthProvider = new GoogleAuthProvider();
